@@ -6,7 +6,7 @@
   兑换调用 nextdock 容器 /points/redeem 自动延到期（密钥在容器里），成功后扣 NE 存储积分。
   改规则：只改下面 script 顶部的 NE_POINTS_CONFIG。
 -->
-<div id="ne-points-card" style="display:none"></div>
+<div id="ne-points-card"><div style="background:#fff;border-radius:16px;padding:18px;margin:12px 0;color:#6b7280;font-size:14px">★ 积分签到加载中…</div></div>
 <style>
   #ne-points-card{font-family:inherit;color:#1f2937}
   #ne-points-card .nep-box{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.06);margin:12px 0}
@@ -140,12 +140,27 @@
     var headers = {};
     if (token) headers['Authorization'] = token;
     return fetch('/api/user/info', { credentials: 'same-origin', headers: headers })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error('user/info HTTP ' + r.status);
+          return j;
+        });
+      })
       .then(function (j) {
-        var u = (j && (j.data || j.user || j)) || {};
+        var u = (j && (j.data || j.user || j.result || j)) || {};
         if (u && u.user && typeof u.user === 'object') u = u.user;
-        return u.template || u.template_name || u.group || u.group_name
-          || u.plan || u.package || '';
+        if (u && u.data && typeof u.data === 'object') u = u.data;
+        var tpl = u.template || u.template_name || u.templateName || u.group || u.group_name
+          || u.groupName || u.plan || u.plan_name || u.package || u.package_name
+          || u.role || u.role_name || u.level || u.vip_level || u.identity
+          || u.account_type || u.user_type || u.type || '';
+        if (!tpl) {
+          /* 兜底：扫描所有字符串字段找“自备” */
+          for (var k in u) {
+            if (typeof u[k] === 'string' && u[k].indexOf('自备') >= 0) { tpl = u[k]; break; }
+          }
+        }
+        return String(tpl || '');
       });
   }
 
@@ -388,11 +403,58 @@
     }).catch(function (e) { renderError(e); });
   }
 
+  function placeCard() {
+    try {
+      if (root.getAttribute('data-nep-placed')) return true;
+      var anchors = ['今日使用概览', '账号状态'];
+      var els = document.querySelectorAll('div,section,article,li');
+      for (var a = 0; a < anchors.length; a++) {
+        for (var i = 0; i < els.length; i++) {
+          var el = els[i];
+          if (el === root || root.contains(el) || el.contains(root)) continue;
+          var t = (el.textContent || '').trim();
+          if (t.indexOf(anchors[a]) >= 0 && t.length < 600) {
+            /* 向上找卡片容器：父级文本明显更长时停在当前层 */
+            var node = el;
+            for (var up = 0; up < 4 && node.parentElement; up++) {
+              if ((node.parentElement.textContent || '').length > 1200) break;
+              node = node.parentElement;
+            }
+            if (node.parentElement) {
+              node.parentElement.insertBefore(root, node.nextSibling);
+              root.setAttribute('data-nep-placed', '1');
+              return true;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+  function renderDebug(title, detail) {
+    root.innerHTML = '<div class="nep-box"><div class="nep-head">'
+      + '<span class="nep-ico">★</span>积分签到</div>'
+      + '<div class="nep-muted">' + esc(title) + '</div>'
+      + (detail ? '<div style="margin-top:6px;font-size:12px;color:#9ca3af">' + esc(detail) + '</div>' : '')
+      + '</div>';
+    root.style.display = '';
+  }
+  /* SPA 页面后渲染：轮询把卡片挪到账户区 */
+  placeCard();
+  var placeTimer = setInterval(function () {
+    if (placeCard()) clearInterval(placeTimer);
+  }, 800);
+  setTimeout(function () { clearInterval(placeTimer); }, 20000);
+
+  renderDebug('积分加载中…', '');
   fetchTemplate().then(function (tpl) {
-    if (tpl !== CFG.eligibleTemplate) { root.style.display = 'none'; return; }
-    return loadState().then(function () { render(); });
+    if (tpl.indexOf('自备') < 0) {
+      renderDebug('积分仅自备网盘用户参加。', '调试：当前 template=' + (tpl || '(空)'));
+      return;
+    }
+    return loadState().then(function () { render(); placeCard(); });
   }).catch(function (e) {
-    if (state) renderError(e); else root.style.display = 'none';
+    renderDebug('积分加载失败。', '调试：' + (e && e.message ? e.message : String(e)));
   });
 })();
 </script>
