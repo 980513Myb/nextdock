@@ -47,25 +47,11 @@ s, r, _ = call("/points/checkin", "POST", {}, user="carol"); ok(r["points"] == 1
 call("/admin/api/settings", "POST", {"checkin_points": 10,
     "redeem_tiers": [{"cost": 100, "days": 7}, {"cost": 300, "days": 30},
                      {"cost": 1800, "days": 180}, {"cost": 3600, "days": 360}]}, cookie=cookie)
-# 红包随机分配：100分5个，alice+carol 领，防重复
-s, r, _ = call("/admin/api/redpacket", "POST", {"total": 100, "count": 5}, cookie=cookie)
-pid = r["id"]
-# 直接调业务层验证分配总和（HTTP 无领红包入口，TG 按钮走同一函数）
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("NE_MOCK", "1")
+os.environ.setdefault("DATA_DIR", "/tmp/nextdock-test")  # 与启动服务的 DATA_DIR 一致
 import app
-amts = []
-for u in ["alice", "carol"]:
-    amts.append(app.claim_redpacket(pid, u)["amount"])
-try:
-    app.claim_redpacket(pid, "alice"); ok(False, "红包防重复")
-except app.BizError:
-    ok(True, "红包防重复")
-ok(all(a >= 1 for a in amts), f"红包保底1分 {amts}")
-# 猜题
-q = app.create_quiz("test")
-r = app.answer_quiz(q["id"], "alice", "错误答案"); ok(not r["correct"], "猜题答错不给分")
 # 连续奖励逻辑（直接调业务层模拟日期）
 from datetime import date, timedelta
 app.adjust_points("carol", 0, "x")

@@ -1,7 +1,7 @@
 # nextdock · 帧界积分容器
 
 NextEmby 积分系统小容器：积分账本在容器 SQLite，NE 用户中心页面只做前台。
-签到 / 连续奖励 / 积分兑换延到期 / TG 红包 / 猜影视题 / 管理员后台。
+页面签到 / 连续奖励 / 积分兑换延到期 / 管理员后台。只用 NE 一个机器人，容器不接 TG。
 技术：Python 3 标准库（无第三方依赖），单容器，镜像小、群晖上 build 快。
 
 ## 规则（定版）
@@ -9,11 +9,9 @@ NextEmby 积分系统小容器：积分账本在容器 SQLite，NE 用户中心�
 - 资格：只有 NE `template="自备网盘"` 能参加；Vip/负载均衡/小姐姐/N/A 隐藏。
   移出分组积分隐藏、回来恢复不清零。积分永久有效。
 - 签到：每日 10 分，连续 3 日奖 10，连续 7 日奖 20（不叠加），断签重计；
-  账户页与 TG 群互通一天一次，时区 Asia/Shanghai。
+  在 NE 用户中心账户页签到（机器人小程序打开的也是这个页面），时区 Asia/Shanghai。
 - 兑换：100分=7天、300=30天、1800=180天、3600=360天；到期日叠加
   （3号到期兑7天→10号），已过期从今天算，永不过期拦截。
-- 红包：管理员发起，TG 自定义总分和个数，随机分配保底 1 分，防重复领。
-- 猜题：内置 100 道影视题（questions.txt），管理员发起或每日自动开启，答对奖 10 分。
 - 以上积分/奖励/兑换档位均可在管理后台「规则设置」里改，立即生效。
 
 ## 群晖部署（图形界面，不用命令行）
@@ -28,7 +26,6 @@ NextEmby 积分系统小容器：积分账本在容器 SQLite，NE 用户中心�
    - `NE_API_KEY`：NE 后台智能体接口的密钥
    - `ADMIN_PASSWORD`：积分后台管理员密码（自己定）
    - `ADMIN_SECRET`：随便一串长随机字符
-   - TG 三项要用再填（独立积分机器人 token，不要用 Asuka 的）
 4. 点「下一步 → 完成」，Container Manager 会自动 build 镜像并启动
    （Dockerfile 基于 python:3.12-alpine，群晖上可直接 build）。
 5. 浏览器打开 `http://NAS的IP:8787`，用 ADMIN_USER/ADMIN_PASSWORD 登录积分后台。
@@ -55,22 +52,7 @@ NextEmby 积分系统小容器：积分账本在容器 SQLite，NE 用户中心�
 | NE_API_KEY | NE 智能体接口 Bearer 密钥 |
 | ADMIN_USER / ADMIN_PASSWORD | 积分后台管理员账号密码（部署时设置） |
 | ADMIN_SECRET | 后台会话签名密钥，随便一串长字符 |
-| TG_BOT_TOKEN | 独立积分机器人 token（与 Asuka 盯群机器人分开） |
-| TG_GROUP_ID | 群 chat_id，如 -100xxxxxxxxxx |
-| TG_ADMIN_IDS | 可发红包/出题的管理员 TG 数字 ID，逗号分隔 |
 | PORT / DATA_DIR | 默认 8787 / /data |
-
-## TG 机器人用法
-
-- 群友：`/checkin` 签到（或发「签到」），`/points` 查积分
-- 绑定：用户中心账户页生成绑定码 → 私聊机器人 `/bind 绑定码`
-- 管理员：`/redpacket 总分 个数`、`/quiz` 出题、`/quizdaily on|off` 每日自动猜题
-- 红包/猜题按钮点按参与，仅自备网盘且已绑定用户有效
-
-## 题库维护
-
-`questions.txt` 一行一题：`题目|正确答案|干扰1|干扰2|干扰3|可选解析`，
-可批量粘贴。compose 里取消题库挂载注释后，改 NAS 上那份文件重启容器生效。
 
 ## 备份
 
@@ -83,7 +65,6 @@ NextEmby 积分系统小容器：积分账本在容器 SQLite，NE 用户中心�
 - `GET /points/me` 当前用户积分/连续天数/本周签到/兑换档位/当前规则配置/流水
 - `POST /points/checkin` 签到
 - `POST /points/redeem {"cost":100}` 兑换
-- `POST /points/bind-code` 生成 TG 绑定码
 - 均需 NE 登录 cookie；非自备网盘返回 eligible=false，页面隐藏入口
 
 ## 本地自测

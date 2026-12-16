@@ -48,7 +48,7 @@ dialog{border:0;border-radius:16px;padding:22px;width:min(420px,92vw)}
 <aside class="side"><div class="logo">分 帧界积分<small>Points Admin · nextdock</small></div>
 <nav class="nav" id="nav">
 <a href="#overview" class="on">概览</a><a href="#users">用户积分</a><a href="#grant">批量发放</a>
-<a href="#activity">群活动</a><a href="#redeem">兑换记录</a><a href="#ledger">积分流水</a><a href="#rules">规则与资格</a></nav>
+<a href="#redeem">兑换记录</a><a href="#ledger">积分流水</a><a href="#rules">规则与资格</a></nav>
 <div class="who">master<br>积分管理员 · 独立登录</div></aside>
 <main class="main">
 <section id="overview"><div class="cards" id="kpis"></div>
@@ -63,14 +63,6 @@ dialog{border:0;border-radius:16px;padding:22px;width:min(420px,92vw)}
 <input id="gnote" placeholder="说明，如：中秋快乐" style="flex:1;min-width:160px">
 <button class="ghost" onclick="grant(true)">预览</button><button onclick="grant(false)">确认发放</button></div>
 <p id="gmsg" style="color:#68778a">默认发给全部自备网盘用户，流水带说明。</p></section>
-<section class="sec" id="activity"><h2>群活动</h2>
-<div class="row"><input id="rtotal" type="number" placeholder="红包总分" style="width:120px">
-<input id="rcount" type="number" placeholder="个数" style="width:90px">
-<button onclick="redpacket()">发红包到群</button>
-<button class="ghost" onclick="quiz()">发一道猜题</button>
-<label><input type="checkbox" id="qdaily" onchange="saveDaily()"> 每日自动猜题</label>
-<input id="qtime" type="time" value="20:00" onchange="saveDaily()"></div>
-<div id="acts" style="margin-top:12px;font-size:14px"></div></section>
 <section class="sec" id="redeem"><h2>兑换记录</h2><div id="reds"></div></section>
 <section class="sec" id="ledger"><h2>积分流水</h2><div id="leds"></div></section>
 <section class="sec" id="rules"><h2>规则设置</h2>
@@ -78,7 +70,7 @@ dialog{border:0;border-radius:16px;padding:22px;width:min(420px,92vw)}
 <label>每日签到 <input id="cfg_checkin" type="number" style="width:90px"> 分</label>
 <label>连续3日奖 <input id="cfg_s3" type="number" style="width:90px"> 分</label>
 <label>连续7日奖 <input id="cfg_s7" type="number" style="width:90px"> 分</label>
-<label>猜题奖励 <input id="cfg_quiz" type="number" style="width:90px"> 分</label></div>
+</div>
 <h3>兑换档位（积分 ↔ 天数）</h3><div id="tierrows"></div>
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="addTier()">+ 增加档位</button>
 <button onclick="saveConfig()">保存规则（立即生效）</button><span id="cfgmsg" style="color:#12805c"></span></div>
@@ -107,13 +99,12 @@ async function init(){$("login").classList.add("hide");$("app").classList.remove
  const mx=Math.max(1,...o.week.map(x=>x.n));
  $("week").innerHTML=o.week.map(x=>`<div style="height:${x.n/mx*90+8}%"><span>${x.n}</span></div>`).join("");
  $("groups").innerHTML=Object.entries(o.groups).map(([k,v])=>`<div class="card"><div class="v">${v} 人</div><div class="s">${k}${k==="自备网盘"?" · 可参加":" · 隐藏"}</div></div>`).join("");
- $("qdaily").checked=o.quiz_daily_enabled;$("qtime").value=o.quiz_daily_time;
  const c=o.config;$("cfg_checkin").value=c.checkin_points;$("cfg_s3").value=c.streak3_bonus;
- $("cfg_s7").value=c.streak7_bonus;$("cfg_quiz").value=c.quiz_points;
+ $("cfg_s7").value=c.streak7_bonus;
  $("tierrows").innerHTML="";c.tiers.forEach(t=>addTier(t.cost,t.days));
- loadUsers();loadActs()}
+ loadUsers();loadReds()}
 async function loadUsers(){const d=await api("/admin/api/users?search="+encodeURIComponent($("search").value));
- $("utbody").innerHTML=d.users.map(u=>`<tr><td><b>${u.username}</b>${u.tg_bound?" · TG已绑":""}</td>
+ $("utbody").innerHTML=d.users.map(u=>`<tr><td><b>${u.username}</b></td>
  <td><span class="badge ${u.template==="自备网盘"?"":"grey"}">${u.template||"N/A"}</span></td>
  <td><b>${u.points}</b></td><td>${u.streak} 天</td><td>${u.gained}</td><td>${u.redeemed}</td>
  <td>${u.last_checkin||"-"}</td><td><button onclick="openAdj('${u.username}')">调整积分</button>
@@ -128,12 +119,7 @@ async function grant(preview){const b={amount:+$("gamt").value,note:$("gnote").v
  const d=await api("/admin/api/batch-grant","POST",b);
  $("gmsg").textContent=preview?`预览：将发给 ${d.count} 人，每人 ${b.amount} 分，共 ${d.total} 分`:`已发放：${d.count} 人，共 ${d.total} 分`;
  if(!preview)init()}
-async function redpacket(){await api("/admin/api/redpacket","POST",{total:+$("rtotal").value,count:+$("rcount").value});alert("红包已创建并推送到群（配了TG时）");loadActs()}
-async function quiz(){const d=await api("/admin/api/quiz","POST",{});alert("题目已发出："+d.quiz.question);loadActs()}
-async function saveDaily(){await api("/admin/api/settings","POST",{quiz_daily_enabled:$("qdaily").checked,quiz_daily_time:$("qtime").value})}
-async function loadActs(){const d=await api("/admin/api/activities");
- $("acts").innerHTML="<b>红包</b>"+d.redpackets.map(p=>`<p>#${p.id} ${p.total}分/${p.count}个 剩${p.remaining_count}个 ${p.status} ${p.created_at}</p>`).join("")
- +"<b>猜题</b>"+d.quizzes.map(q=>`<p>#${q.id} ${q.question} ${q.status}${q.winner?" 胜者 "+q.winner:""}</p>`).join("");
+async function loadReds(){const d=await api("/admin/api/redemptions");
  $("reds").innerHTML=d.redemptions.map(r=>`<p>${r.created_at} ${r.username} 花 ${r.points_cost} 分延 ${r.days} 天：${r.old_expiry} → ${r.new_expiry}</p>`).join("")||"暂无";
  const l=await api("/admin/api/ledger");
  $("leds").innerHTML=l.ledger.map(x=>`<p>${x.created_at} ${x.username} ${x.delta>0?"+":""}${x.delta} · ${x.reason} ${x.note||""}</p>`).join("")}
@@ -144,17 +130,8 @@ function addTier(cost,days){const d=document.createElement("div");d.className="r
 async function saveConfig(){const tiers=[...document.querySelectorAll("#tierrows .row")].map(r=>({
  cost:+r.querySelector(".tcost").value,days:+r.querySelector(".tdays").value})).filter(t=>t.cost>0&&t.days>0);
  await api("/admin/api/settings","POST",{checkin_points:+$("cfg_checkin").value,streak3_bonus:+$("cfg_s3").value,
- streak7_bonus:+$("cfg_s7").value,quiz_points:+$("cfg_quiz").value,redeem_tiers:tiers});
+ streak7_bonus:+$("cfg_s7").value,redeem_tiers:tiers});
  $("cfgmsg").textContent="已保存，立即生效"}
-document.querySelectorAll("#nav a").forEach(a=>a.onclick=()=>{function addTier(cost,days){const d=document.createElement("div");d.className="row";d.style.margin="6px 0";
- d.innerHTML=`<input type="number" class="tcost" placeholder="积分" value="${cost||""}" style="width:110px"> 分 =
- <input type="number" class="tdays" placeholder="天数" value="${days||""}" style="width:110px"> 天
- <button class="ghost" onclick="this.parentNode.remove()">删除</button>`;$("tierrows").appendChild(d)}
-async function saveConfig(){const tiers=[...document.querySelectorAll("#tierrows .row")].map(r=>({
- cost:+r.querySelector(".tcost").value,days:+r.querySelector(".tdays").value})).filter(t=>t.cost>0&&t.days>0);
- await api("/admin/api/settings","POST",{checkin_points:+$("cfg_checkin").value,streak3_bonus:+$("cfg_s3").value,
- streak7_bonus:+$("cfg_s7").value,quiz_points:+$("cfg_quiz").value,redeem_tiers:tiers});
- $("cfgmsg").textContent="已保存，立即生效"}
-document.querySelectorAll("#nav a").forEach(x=>x.classList.remove("on"));a.classList.add("on")});
+document.querySelectorAll("#nav a").forEach(a=>a.onclick=()=>{document.querySelectorAll("#nav a").forEach(x=>x.classList.remove("on"));a.classList.add("on")});
 init().catch(()=>{});
 </script></body></html>

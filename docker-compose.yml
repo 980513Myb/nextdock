@@ -1,5 +1,5 @@
 # nextdock 积分容器（群晖 DSM Container Manager 导入用）
-# 部署前改：ADMIN_PASSWORD、NE_API_KEY；TG 不用可留空。
+# 部署前改：ADMIN_PASSWORD、NE_API_KEY。
 services:
   nextdock:
     build: .
@@ -10,8 +10,6 @@ services:
       - "8787:8787"          # 左边是 NAS 端口，被占用就改左边，如 "18787:8787"
     volumes:
       - /volume1/docker/nextdock/data:/data
-      # 题库想自己维护可取消下一行注释，把 questions.txt 放到该目录
-      # - /volume1/docker/nextdock/questions.txt:/app/questions.txt:ro
     environment:
       TZ: Asia/Shanghai
       PORT: "8787"
@@ -21,6 +19,3 @@ services:
       ADMIN_USER: admin
       ADMIN_PASSWORD: "在这里改管理员密码"
       ADMIN_SECRET: "随便填一串长随机字符"
-      TG_BOT_TOKEN: ""       # 独立积分机器人 token，不要用 Asuka 的
-      TG_GROUP_ID: ""        # 群 chat_id，如 -100xxxxxxxxxx
-      TG_ADMIN_IDS: ""       # 管理员 TG 数字 ID，多个逗号分隔
