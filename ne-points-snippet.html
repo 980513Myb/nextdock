@@ -6,7 +6,7 @@
   兑换调用 nextdock 容器 /points/redeem 自动延到期（密钥在容器里），成功后扣 NE 存储积分。
   改规则：只改下面 script 顶部的 NE_POINTS_CONFIG。
 -->
-<div id="ne-points-card"><div style="background:#fff;border-radius:16px;padding:18px;margin:12px 0;color:#6b7280;font-size:14px">★ 积分签到加载中…</div></div>
+<div id="ne-points-card" style="display:none"><div style="background:#fff;border-radius:16px;padding:18px;margin:12px 0;color:#6b7280;font-size:14px">★ 积分签到加载中…</div></div>
 <style>
   #ne-points-card{font-family:inherit;color:#1f2937}
   #ne-points-card .nep-box{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.06);margin:12px 0}
@@ -75,6 +75,21 @@
   if (!root) return;
   var CFG = NE_POINTS_CONFIG;
   var state = null;
+
+  /* 只在账户页显示：hash 含 account 才显示，首页等其他页一律隐藏 */
+  function onAccountPage() {
+    return /account/i.test(location.hash || '');
+  }
+  function syncVisibility() {
+    if (!onAccountPage()) { root.style.display = 'none'; return false; }
+    if (!document.contains(root)) {
+      /* SPA 切页可能把卡片连同账户区一起移除，回来时重新挂回 body */
+      root.removeAttribute('data-nep-placed');
+      document.body.appendChild(root);
+    }
+    root.style.display = '';
+    return true;
+  }
 
   function todayStr(d) {
     d = d || new Date();
@@ -279,7 +294,7 @@
       + ' 分，连续签到 3 天额外 +10 分、7 天额外 +20 分（不叠加）；积分永久有效；'
       + '每日小游戏三选一玩一次：转盘随机 0~20 分、猜海报答对 +5 分、刮刮乐随机 0~10 分；兑换成功自动延长到期时间。仅自备网盘用户参加。</div>'
       + '</div>';
-    root.style.display = '';
+    syncVisibility();
 
     var btn = document.getElementById('nep-checkin');
     if (btn && !checkedToday) btn.addEventListener('click', checkin);
@@ -298,7 +313,7 @@
       + '<span class="nep-ico">★</span>积分签到</div>'
       + '<div class="nep-err">积分加载失败，请刷新页面重试。'
       + (e && e.message ? '（' + esc(e.message) + '）' : '') + '</div></div>';
-    root.style.display = '';
+    syncVisibility();
   }
 
 
@@ -469,6 +484,7 @@
   }
 
   function placeCard() {
+    if (!onAccountPage()) { root.style.display = 'none'; return false; }
     try {
       if (root.getAttribute('data-nep-placed')) return true;
       var anchors = ['今日使用概览', '账号状态'];
@@ -502,14 +518,18 @@
       + '<div class="nep-muted">' + esc(title) + '</div>'
       + (detail ? '<div style="margin-top:6px;font-size:12px;color:#9ca3af">' + esc(detail) + '</div>' : '')
       + '</div>';
-    root.style.display = '';
+    syncVisibility();
   }
-  /* SPA 页面后渲染：轮询把卡片挪到账户区 */
+  /* SPA 页面后渲染：只在账户页显示并轮询把卡片挪到账户区；
+     切到首页等其他页立即隐藏，切回账户页再显示/重新定位 */
+  syncVisibility();
   placeCard();
-  var placeTimer = setInterval(function () {
-    if (placeCard()) clearInterval(placeTimer);
+  window.addEventListener('hashchange', function () {
+    if (syncVisibility()) placeCard();
+  });
+  setInterval(function () {
+    if (syncVisibility()) placeCard();
   }, 800);
-  setTimeout(function () { clearInterval(placeTimer); }, 20000);
 
   renderDebug('积分加载中…', '');
   fetchTemplate().then(function (tpl) {
