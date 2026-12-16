@@ -92,20 +92,85 @@
     });
   }
 
+  function errText(j, status) {
+    var d = j && (j.detail != null ? j.detail : (j.message != null ? j.message : j.error));
+    if (d == null || d === '') return 'HTTP ' + status;
+    if (typeof d === 'string') return d + ' (HTTP ' + status + ')';
+    try { return JSON.stringify(d) + ' (HTTP ' + status + ')'; }
+    catch (e) { return 'HTTP ' + status; }
+  }
+  function authHeaders(extra) {
+    var h = extra || {};
+    try {
+      var t = new URLSearchParams(location.search).get('token')
+        || localStorage.getItem('emby_token') || '';
+      if (t) h['Authorization'] = t;
+    } catch (e) {}
+    return h;
+  }
+  var storageMode = -1;
+  function storageAttempts(body) {
+    var json = JSON.stringify(body);
+    var q = '?request=' + encodeURIComponent(json);
+    var defBody = Object.assign({}, body, { namespace: 'default' });
+    var defJson = JSON.stringify(defBody);
+    var form = new URLSearchParams();
+    form.set('op', body.op); form.set('namespace', body.namespace); form.set('key', body.key);
+    if ('value' in body) form.set('value', JSON.stringify(body.value));
+    var JH = function () { return authHeaders({ 'Content-Type': 'application/json', 'X-NE-Extension': '1' }); };
+    return [
+      /* 1 文档标准：JSON body */
+      { url: '/api/user/extension-storage', init: { method: 'POST', credentials: 'same-origin', headers: JH(), body: json } },
+      /* 2 服务端 422 missing query request 时：query 带 JSON + body */
+      { url: '/api/user/extension-storage' + q, init: { method: 'POST', credentials: 'same-origin', headers: JH(), body: json } },
+      /* 3 query 带 JSON、无 body */
+      { url: '/api/user/extension-storage' + q, init: { method: 'POST', credentials: 'same-origin', headers: authHeaders({ 'X-NE-Extension': '1' }) } },
+      /* 4 namespace 不在允许列表时改用 default */
+      { url: '/api/user/extension-storage', init: { method: 'POST', credentials: 'same-origin', headers: JH(), body: defJson } },
+      { url: '/api/user/extension-storage?request=' + encodeURIComponent(defJson), init: { method: 'POST', credentials: 'same-origin', headers: JH(), body: defJson } },
+      /* 5 表单字段 */
+      { url: '/api/user/extension-storage', init: { method: 'POST', credentials: 'same-origin', headers: authHeaders({ 'Content-Type': 'application/x-www-form-urlencoded', 'X-NE-Extension': '1' }), body: form.toString() } },
+      /* 6 包一层 request */
+      { url: '/api/user/extension-storage', init: { method: 'POST', credentials: 'same-origin', headers: JH(), body: JSON.stringify({ request: body }) } }
+    ];
+  }
   function storage(op, value) {
     var body = { op: op, namespace: CFG.namespace, key: CFG.key };
-    if (op === 'set' || op === 'create') body.value = value;
-    return fetch('/api/user/extension-storage', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-NE-Extension': '1' },
-      body: JSON.stringify(body)
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok) throw new Error((j && (j.detail || j.message)) || ('HTTP ' + r.status));
-        return j;
+    if (op === 'set' || op === 'create') {
+      /* value 上限 2KiB：流水只留最近 12 条，避免 413 */
+      var v = Object.assign({}, value);
+      if (Array.isArray(v.history)) v.history = v.history.slice(0, 12);
+      body.value = v;
+    }
+    var attempts = storageAttempts(body);
+    var order = storageMode >= 0
+      ? [storageMode].concat(attempts.map(function (_, i) { return i; }).filter(function (i) { return i !== storageMode; }))
+      : attempts.map(function (_, i) { return i; });
+    var errors = [];
+    function tryAt(n) {
+      if (n >= order.length) {
+        throw new Error(errors.join(' | ').slice(0, 400));
+      }
+      var idx = order[n], a = attempts[idx];
+      return fetch(a.url, a.init).then(function (r) {
+        return r.text().then(function (txt) {
+          var j = {};
+          try { j = txt ? JSON.parse(txt) : {}; } catch (e) { j = { detail: txt }; }
+          if (!r.ok) {
+            errors.push('方式' + (idx + 1) + ': ' + errText(j, r.status));
+            /* 401/429 不换方式重试 */
+            if (r.status === 401 || r.status === 429) throw new Error(errors[errors.length - 1]);
+            return tryAt(n + 1);
+          }
+          storageMode = idx;
+          return j;
+        });
+      }, function (e) {
+        errors.push('方式' + (idx + 1) + ': ' + (e && e.message ? e.message : String(e)));
+        return tryAt(n + 1);
       });
-    });
+    }
+    return tryAt(0);
   }
   function pickValue(j) {
     if (!j || typeof j !== 'object') return null;
@@ -142,7 +207,7 @@
     return fetch('/api/user/info', { credentials: 'same-origin', headers: headers })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
-          if (!r.ok) throw new Error('user/info HTTP ' + r.status);
+          if (!r.ok) throw new Error('user/info ' + errText(j, r.status));
           return j;
         });
       })
@@ -290,7 +355,7 @@
     state.lastGame = todayStr();
     state.balance += points;
     state.history.unshift({ date: todayStr(), points: points, note: note });
-    state.history = state.history.slice(0, 50);
+    state.history = state.history.slice(0, 12);
     saveState().then(function () {
       render(note + '，+' + points + ' 分。');
     }).catch(function (e) { renderError(e); });
@@ -367,14 +432,14 @@
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok || (j && (j.ok === false || j.status === 'error'))) {
-          throw new Error((j && (j.detail || j.message || j.error)) || ('HTTP ' + r.status));
+          throw new Error(errText(j, r.status));
         }
         return j;
       });
     }).then(function () {
       state.balance -= cost;
       state.history.unshift({ date: todayStr(), points: -cost, note: '兑换 ' + days + ' 天' });
-      state.history = state.history.slice(0, 50);
+      state.history = state.history.slice(0, 12);
       return saveState();
     }).then(function () {
       render('兑换成功，已延长 ' + days + ' 天，扣除 ' + cost + ' 积分。');
@@ -397,7 +462,7 @@
       date: today, points: gain,
       note: bonus ? '签到（含连续' + state.streak + '天奖励+' + bonus + '）' : '每日签到'
     });
-    state.history = state.history.slice(0, 50);
+    state.history = state.history.slice(0, 12);
     saveState().then(function () {
       render('签到成功 +' + gain + ' 分' + (bonus ? '，含连续奖励 +' + bonus : '') + '。');
     }).catch(function (e) { renderError(e); });
