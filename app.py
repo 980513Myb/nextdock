@@ -223,26 +223,24 @@ def do_redeem(username, cost):
     old = parse_expiry(old_raw)
     base = max(old, today()) if old else today()   # 已过期从今天算
     new = base + timedelta(days=days)              # 叠加：3号兑7天 -> 10号
+    # 积分账本在 NE extension-storage，容器只放密钥：不查容器余额、不扣容器积分，
+    # 页面负责扣分，容器只校验身份/资格/档位后延到期并记兑换记录。
+    try:
+        r = ne_request("POST", "/api/users/batch_expiry",
+                       {"users": [{"username": username, "expiry_date": str(new)}]}, api_key=True)
+        if r.get("status") not in ("success", None) and not r.get("count"):
+            raise BizError("NE 延到期失败")
+    except BizError:
+        raise
+    except Exception as e:
+        raise BizError(f"NE 延到期失败：{e}")
     with _db_lock, db() as c:
-        u = ensure_user(c, username)
-        if u["points"] < cost:
-            raise BizError(f"积分不足，还差 {cost - u['points']} 分")
-        # 先延到期，成功才扣分；失败不扣
-        try:
-            r = ne_request("POST", "/api/users/batch_expiry",
-                           {"users": [{"username": username, "expiry_date": str(new)}]}, api_key=True)
-            if r.get("status") not in ("success", None) and not r.get("count"):
-                raise BizError("NE 延到期失败，未扣积分")
-        except BizError:
-            raise
-        except Exception as e:
-            raise BizError(f"NE 延到期失败，未扣积分：{e}")
-        bal = add_points(c, username, -cost, "redeem", f"兑换{days}天", "")
+        ensure_user(c, username)
         c.execute("INSERT INTO redemptions(username,points_cost,days,old_expiry,new_expiry,status,created_at) VALUES(?,?,?,?,?,'ok',?)",
                   (username, cost, days, str(old_raw), str(new), ts()))
         c.commit()
     _ne_cache["at"] = 0
-    return {"days": days, "old_expiry": str(old_raw), "new_expiry": str(new), "balance": bal}
+    return {"days": days, "old_expiry": str(old_raw), "new_expiry": str(new)}
 
 def batch_grant(amount, note, usernames=None):
     """节日批量发放：默认全部自备网盘用户。返回 (人数, 总分)。"""

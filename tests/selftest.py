@@ -33,10 +33,13 @@ s, r, _ = call("/admin/api/batch-grant", "POST", {"amount": 100, "note": "节日
 ok(r["count"] == 2 and r["total"] == 200, "批量发放预览（仅自备2人）")
 s, r, _ = call("/admin/api/batch-grant", "POST", {"amount": 100, "note": "节日快乐"}, cookie=cookie)
 ok(r["count"] == 2, "批量发放执行")
-# 兑换叠加：alice 2027-01-03 +7天 = 2027-01-10，余额 10+100-100=10
+# 兑换叠加：alice 2027-01-03 +7天 = 2027-01-10；积分账本在NE存储，容器不查余额不扣分
+s, me, _ = call("/points/me", user="alice"); bal_before = me["points"]
 s, r, _ = call("/points/redeem", "POST", {"cost": 100}, user="alice")
-ok(s == 200 and r["new_expiry"] == "2027-01-10" and r["balance"] == 10, f"兑换叠加 {r}")
-s, r, _ = call("/points/redeem", "POST", {"cost": 3600}, user="alice"); ok(s == 400, "积分不足拦截")
+ok(s == 200 and r["new_expiry"] == "2027-01-10" and "balance" not in r, f"兑换叠加 {r}")
+s, me, _ = call("/points/me", user="alice"); ok(me["points"] == bal_before, "容器积分未扣")
+s, r, _ = call("/points/redeem", "POST", {"cost": 999}, user="alice"); ok(s == 400, "非法档位拦截")
+s, r, _ = call("/points/redeem", "POST", {"cost": 100}, user="bob"); ok(s == 400, "Vip兑换拦截")
 # 规则配置修改立即生效：签到改15、新增档位 50=3
 s, r, _ = call("/admin/api/settings", "POST",
     {"checkin_points": 15, "redeem_tiers": [{"cost": 50, "days": 3}, {"cost": 100, "days": 7}]}, cookie=cookie)
