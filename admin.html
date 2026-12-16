@@ -1,0 +1,160 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>帧界积分 · Points Admin</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f3f5f7;color:#17202a}
+.side{position:fixed;left:0;top:0;bottom:0;width:220px;background:#0d1526;color:#dbe4f0;padding:20px 14px}
+.logo{font-size:20px;font-weight:800;color:#fff}.logo small{display:block;font-size:12px;color:#8fa3bd;font-weight:400}
+.nav{margin-top:26px;display:flex;flex-direction:column;gap:6px}
+.nav a{color:#c7d3e4;text-decoration:none;padding:12px 14px;border-radius:10px;font-size:15px}
+.nav a.on{background:#1d2c47;color:#fff}
+.who{position:absolute;bottom:18px;left:14px;right:14px;font-size:13px;color:#8fa3bd}
+.main{margin-left:220px;padding:22px;max-width:1180px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.card{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.card .t{color:#68778a;font-size:13px}.card .v{font-size:32px;font-weight:800;margin:6px 0}
+.card .s{color:#68778a;font-size:13px}
+.sec{background:#fff;border-radius:16px;padding:18px;margin-top:16px;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.sec h2{margin:0 0 12px;font-size:18px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:10px 8px;text-align:left;border-bottom:1px solid #edf0f3}
+.badge{background:#e6f6ec;color:#12805c;border-radius:99px;padding:2px 10px;font-size:12px}
+.badge.grey{background:#eef1f4;color:#68778a}
+button{background:#f5a623;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;min-height:44px}
+button.ghost{background:#fff;border:1px solid #d8dee6}
+input,select{padding:11px;border:1px solid #d8dee6;border-radius:10px;font-size:16px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.bar{display:flex;align-items:flex-end;gap:10px;height:120px}.bar div{flex:1;background:#f5b93f;border-radius:8px 8px 0 0;min-height:6px;position:relative}
+.bar span{position:absolute;top:-22px;left:0;right:0;text-align:center;font-size:12px}
+dialog{border:0;border-radius:16px;padding:22px;width:min(420px,92vw)}
+#login{max-width:360px;margin:12vh auto;background:#fff;border-radius:18px;padding:26px}
+#login input{width:100%;margin:8px 0}
+.hide{display:none}
+@media(max-width:820px){
+ .side{position:static;width:auto;padding:14px 16px 10px}
+ .nav{position:fixed;left:0;right:0;bottom:0;z-index:50;flex-direction:row;background:#0d1526;
+   padding:6px 4px calc(6px + env(safe-area-inset-bottom));margin:0;overflow-x:auto}
+ .nav a{flex:1;text-align:center;padding:8px 2px;font-size:12px;white-space:nowrap}
+ .nav a.on{color:#f5b93f;background:none}
+ .who{display:none}.main{margin:0;padding:14px 14px 110px}
+ .cards{grid-template-columns:1fr 1fr}
+ table thead{display:none}table,tr,td{display:block}
+ tr{border-bottom:1px solid #edf0f3;padding:10px 0}td{border:0;padding:3px 0}
+}
+</style></head><body>
+<div id="login" class="hide"><h2>帧界积分后台</h2>
+<input id="lu" placeholder="管理员账号"><input id="lp" type="password" placeholder="密码">
+<button style="width:100%" onclick="login()">登录</button><p id="le" style="color:#c0392b"></p></div>
+<div id="app" class="hide">
+<aside class="side"><div class="logo">分 帧界积分<small>Points Admin · nextdock</small></div>
+<nav class="nav" id="nav">
+<a href="#overview" class="on">概览</a><a href="#users">用户积分</a><a href="#grant">批量发放</a>
+<a href="#activity">群活动</a><a href="#redeem">兑换记录</a><a href="#ledger">积分流水</a><a href="#rules">规则与资格</a></nav>
+<div class="who">master<br>积分管理员 · 独立登录</div></aside>
+<main class="main">
+<section id="overview"><div class="cards" id="kpis"></div>
+<div class="sec"><h2>近 7 日签到人数</h2><div class="bar" id="week"></div></div></section>
+<section class="sec" id="users"><h2>用户积分</h2>
+<div class="row"><input id="search" placeholder="搜索用户名…" oninput="loadUsers()">
+<button class="ghost" onclick="location.href='/admin/api/export.csv'">导出 CSV</button></div>
+<table><thead><tr><th>用户</th><th>分组</th><th>当前积分</th><th>连续签到</th><th>累计获得</th><th>累计兑换</th><th>最后签到</th><th>操作</th></tr></thead>
+<tbody id="utbody"></tbody></table></section>
+<section class="sec" id="grant"><h2>节日批量发放</h2>
+<div class="row"><input id="gamt" type="number" placeholder="每人积分" style="width:130px">
+<input id="gnote" placeholder="说明，如：中秋快乐" style="flex:1;min-width:160px">
+<button class="ghost" onclick="grant(true)">预览</button><button onclick="grant(false)">确认发放</button></div>
+<p id="gmsg" style="color:#68778a">默认发给全部自备网盘用户，流水带说明。</p></section>
+<section class="sec" id="activity"><h2>群活动</h2>
+<div class="row"><input id="rtotal" type="number" placeholder="红包总分" style="width:120px">
+<input id="rcount" type="number" placeholder="个数" style="width:90px">
+<button onclick="redpacket()">发红包到群</button>
+<button class="ghost" onclick="quiz()">发一道猜题</button>
+<label><input type="checkbox" id="qdaily" onchange="saveDaily()"> 每日自动猜题</label>
+<input id="qtime" type="time" value="20:00" onchange="saveDaily()"></div>
+<div id="acts" style="margin-top:12px;font-size:14px"></div></section>
+<section class="sec" id="redeem"><h2>兑换记录</h2><div id="reds"></div></section>
+<section class="sec" id="ledger"><h2>积分流水</h2><div id="leds"></div></section>
+<section class="sec" id="rules"><h2>规则设置</h2>
+<div class="row">
+<label>每日签到 <input id="cfg_checkin" type="number" style="width:90px"> 分</label>
+<label>连续3日奖 <input id="cfg_s3" type="number" style="width:90px"> 分</label>
+<label>连续7日奖 <input id="cfg_s7" type="number" style="width:90px"> 分</label>
+<label>猜题奖励 <input id="cfg_quiz" type="number" style="width:90px"> 分</label></div>
+<h3>兑换档位（积分 ↔ 天数）</h3><div id="tierrows"></div>
+<div class="row" style="margin-top:10px"><button class="ghost" onclick="addTier()">+ 增加档位</button>
+<button onclick="saveConfig()">保存规则（立即生效）</button><span id="cfgmsg" style="color:#12805c"></span></div>
+<h2 style="margin-top:22px">规则与资格</h2>
+<p>每日签到 +10，连续 3 天奖 +10，连续 7 天奖 +20（不叠加）。兑换 100分=7天 / 300=30天 / 1800=180天 / 3600=360天，到期日叠加延长。积分永久有效。仅自备网盘用户参加，其他分组隐藏；移出分组积分隐藏，回来恢复。</p>
+<div class="cards" id="groups"></div></section>
+</main></div>
+<dialog id="adj"><h3 id="adjtitle">调整积分</h3>
+<input id="adjamt" type="number" placeholder="数量（正加负减）" style="width:100%;margin:8px 0">
+<input id="adjnote" placeholder="说明" style="width:100%;margin:8px 0">
+<div class="row"><button onclick="doAdjust()">确认</button>
+<button class="ghost" onclick="document.getElementById('adj').close()">取消</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);let adjUser="";
+async function api(p,m,b){const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});
+ if(r.status===401){$("login").classList.remove("hide");$("app").classList.add("hide");throw new Error("未登录")}
+ const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);return d}
+async function login(){try{await api("/admin/api/login","POST",{username:$("lu").value,password:$("lp").value});init()}
+ catch(e){$("le").textContent=e.message}}
+async function init(){$("login").classList.add("hide");$("app").classList.remove("hide");
+ const o=await api("/admin/api/overview");
+ $("kpis").innerHTML=[["自备网盘用户",o.eligible+" 人","全站 "+o.total_users+" 人，其余入口隐藏"],
+ ["总积分池",o.points_pool+" 分","当前积分合计"],["今日签到",o.today_checkin+" / "+o.eligible+" 人","每日 +10"],
+ ["今日兑换",o.today_redeem_count+" 笔 · "+o.today_redeem_points+" 分","延到期日"]]
+ .map(x=>`<div class="card"><div class="t">${x[0]}</div><div class="v">${x[1]}</div><div class="s">${x[2]}</div></div>`).join("");
+ const mx=Math.max(1,...o.week.map(x=>x.n));
+ $("week").innerHTML=o.week.map(x=>`<div style="height:${x.n/mx*90+8}%"><span>${x.n}</span></div>`).join("");
+ $("groups").innerHTML=Object.entries(o.groups).map(([k,v])=>`<div class="card"><div class="v">${v} 人</div><div class="s">${k}${k==="自备网盘"?" · 可参加":" · 隐藏"}</div></div>`).join("");
+ $("qdaily").checked=o.quiz_daily_enabled;$("qtime").value=o.quiz_daily_time;
+ const c=o.config;$("cfg_checkin").value=c.checkin_points;$("cfg_s3").value=c.streak3_bonus;
+ $("cfg_s7").value=c.streak7_bonus;$("cfg_quiz").value=c.quiz_points;
+ $("tierrows").innerHTML="";c.tiers.forEach(t=>addTier(t.cost,t.days));
+ loadUsers();loadActs()}
+async function loadUsers(){const d=await api("/admin/api/users?search="+encodeURIComponent($("search").value));
+ $("utbody").innerHTML=d.users.map(u=>`<tr><td><b>${u.username}</b>${u.tg_bound?" · TG已绑":""}</td>
+ <td><span class="badge ${u.template==="自备网盘"?"":"grey"}">${u.template||"N/A"}</span></td>
+ <td><b>${u.points}</b></td><td>${u.streak} 天</td><td>${u.gained}</td><td>${u.redeemed}</td>
+ <td>${u.last_checkin||"-"}</td><td><button onclick="openAdj('${u.username}')">调整积分</button>
+ <button class="ghost" onclick="showLedger('${u.username}')">看流水</button></td></tr>`).join("")}
+function openAdj(u){adjUser=u;$("adjtitle").textContent="调整积分 · "+u;$("adj").showModal()}
+async function doAdjust(){await api("/admin/api/adjust","POST",{username:adjUser,delta:+$("adjamt").value,note:$("adjnote").value});
+ $("adj").close();init()}
+async function showLedger(u){const d=await api("/admin/api/ledger?username="+encodeURIComponent(u));
+ $("leds").innerHTML="<b>"+u+"</b>"+d.ledger.map(l=>`<p>${l.created_at} ${l.delta>0?"+":""}${l.delta} 分 · ${l.reason} ${l.note||""} · 余额 ${l.balance_after}</p>`).join("");
+ location.hash="#ledger"}
+async function grant(preview){const b={amount:+$("gamt").value,note:$("gnote").value,preview};
+ const d=await api("/admin/api/batch-grant","POST",b);
+ $("gmsg").textContent=preview?`预览：将发给 ${d.count} 人，每人 ${b.amount} 分，共 ${d.total} 分`:`已发放：${d.count} 人，共 ${d.total} 分`;
+ if(!preview)init()}
+async function redpacket(){await api("/admin/api/redpacket","POST",{total:+$("rtotal").value,count:+$("rcount").value});alert("红包已创建并推送到群（配了TG时）");loadActs()}
+async function quiz(){const d=await api("/admin/api/quiz","POST",{});alert("题目已发出："+d.quiz.question);loadActs()}
+async function saveDaily(){await api("/admin/api/settings","POST",{quiz_daily_enabled:$("qdaily").checked,quiz_daily_time:$("qtime").value})}
+async function loadActs(){const d=await api("/admin/api/activities");
+ $("acts").innerHTML="<b>红包</b>"+d.redpackets.map(p=>`<p>#${p.id} ${p.total}分/${p.count}个 剩${p.remaining_count}个 ${p.status} ${p.created_at}</p>`).join("")
+ +"<b>猜题</b>"+d.quizzes.map(q=>`<p>#${q.id} ${q.question} ${q.status}${q.winner?" 胜者 "+q.winner:""}</p>`).join("");
+ $("reds").innerHTML=d.redemptions.map(r=>`<p>${r.created_at} ${r.username} 花 ${r.points_cost} 分延 ${r.days} 天：${r.old_expiry} → ${r.new_expiry}</p>`).join("")||"暂无";
+ const l=await api("/admin/api/ledger");
+ $("leds").innerHTML=l.ledger.map(x=>`<p>${x.created_at} ${x.username} ${x.delta>0?"+":""}${x.delta} · ${x.reason} ${x.note||""}</p>`).join("")}
+function addTier(cost,days){const d=document.createElement("div");d.className="row";d.style.margin="6px 0";
+ d.innerHTML=`<input type="number" class="tcost" placeholder="积分" value="${cost||""}" style="width:110px"> 分 =
+ <input type="number" class="tdays" placeholder="天数" value="${days||""}" style="width:110px"> 天
+ <button class="ghost" onclick="this.parentNode.remove()">删除</button>`;$("tierrows").appendChild(d)}
+async function saveConfig(){const tiers=[...document.querySelectorAll("#tierrows .row")].map(r=>({
+ cost:+r.querySelector(".tcost").value,days:+r.querySelector(".tdays").value})).filter(t=>t.cost>0&&t.days>0);
+ await api("/admin/api/settings","POST",{checkin_points:+$("cfg_checkin").value,streak3_bonus:+$("cfg_s3").value,
+ streak7_bonus:+$("cfg_s7").value,quiz_points:+$("cfg_quiz").value,redeem_tiers:tiers});
+ $("cfgmsg").textContent="已保存，立即生效"}
+document.querySelectorAll("#nav a").forEach(a=>a.onclick=()=>{function addTier(cost,days){const d=document.createElement("div");d.className="row";d.style.margin="6px 0";
+ d.innerHTML=`<input type="number" class="tcost" placeholder="积分" value="${cost||""}" style="width:110px"> 分 =
+ <input type="number" class="tdays" placeholder="天数" value="${days||""}" style="width:110px"> 天
+ <button class="ghost" onclick="this.parentNode.remove()">删除</button>`;$("tierrows").appendChild(d)}
+async function saveConfig(){const tiers=[...document.querySelectorAll("#tierrows .row")].map(r=>({
+ cost:+r.querySelector(".tcost").value,days:+r.querySelector(".tdays").value})).filter(t=>t.cost>0&&t.days>0);
+ await api("/admin/api/settings","POST",{checkin_points:+$("cfg_checkin").value,streak3_bonus:+$("cfg_s3").value,
+ streak7_bonus:+$("cfg_s7").value,quiz_points:+$("cfg_quiz").value,redeem_tiers:tiers});
+ $("cfgmsg").textContent="已保存，立即生效"}
+document.querySelectorAll("#nav a").forEach(x=>x.classList.remove("on"));a.classList.add("on")});
+init().catch(()=>{});
+</script></body></html>
