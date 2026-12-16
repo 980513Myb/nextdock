@@ -1,0 +1,398 @@
+<!--
+  NextEmby 用户中心 · 积分签到卡片
+  接入方法：把本文件全部内容粘贴进用户中心 HTML 的账户页区域
+  （账号状态 / 今日使用概览卡片下方即可），保存后刷新用户中心。
+  数据存 NE 永久存储 extension-storage（namespace=points, key=account），
+  兑换调用 nextdock 容器 /points/redeem 自动延到期（密钥在容器里），成功后扣 NE 存储积分。
+  改规则：只改下面 script 顶部的 NE_POINTS_CONFIG。
+-->
+<div id="ne-points-card" style="display:none"></div>
+<style>
+  #ne-points-card{font-family:inherit;color:#1f2937}
+  #ne-points-card .nep-box{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.06);margin:12px 0}
+  #ne-points-card .nep-head{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;margin-bottom:14px}
+  #ne-points-card .nep-ico{width:26px;height:26px;border-radius:8px;background:#e6f7f5;color:#0d9488;display:flex;align-items:center;justify-content:center;font-size:15px}
+  #ne-points-card .nep-sub{background:#f7f8fa;border-radius:12px;padding:14px}
+  #ne-points-card .nep-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  #ne-points-card .nep-balance{font-size:30px;font-weight:800;line-height:1.1}
+  #ne-points-card .nep-balance small{font-size:13px;font-weight:600;color:#6b7280}
+  #ne-points-card .nep-muted{color:#6b7280;font-size:13px}
+  #ne-points-card .nep-btn{border:0;border-radius:999px;padding:10px 22px;font-size:15px;font-weight:700;cursor:pointer;background:#0d9488;color:#fff}
+  #ne-points-card .nep-btn:disabled{background:#d1d5db;color:#6b7280;cursor:not-allowed}
+  #ne-points-card .nep-week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:14px 0 4px;text-align:center}
+  #ne-points-card .nep-day{background:#f7f8fa;border-radius:10px;padding:8px 2px;font-size:12px;color:#6b7280}
+  #ne-points-card .nep-day b{display:block;font-size:14px;color:#1f2937;margin-top:2px}
+  #ne-points-card .nep-day.done{background:#e6f7f5;color:#0d9488}
+  #ne-points-card .nep-day.done b{color:#0d9488}
+  #ne-points-card .nep-day.today{outline:2px solid #0d9488}
+  #ne-points-card .nep-tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+  @media(max-width:640px){#ne-points-card .nep-tiers{grid-template-columns:repeat(2,1fr)}}
+  #ne-points-card .nep-tier{background:#f7f8fa;border-radius:12px;padding:12px;text-align:center}
+  #ne-points-card .nep-tier b{font-size:16px}
+  #ne-points-card .nep-tier button{margin-top:8px;width:100%;border:0;border-radius:999px;padding:7px 0;font-weight:700;cursor:pointer;background:#0d9488;color:#fff}
+  #ne-points-card .nep-tier button:disabled{background:#e5e7eb;color:#9ca3af;cursor:not-allowed}
+  #ne-points-card .nep-hist{margin-top:14px;font-size:13px}
+  #ne-points-card .nep-hist div{display:flex;justify-content:space-between;padding:7px 2px;border-bottom:1px solid #f0f1f3}
+  #ne-points-card .nep-plus{color:#0d9488;font-weight:700}
+  #ne-points-card .nep-err{background:#fef2f2;color:#b91c1c;border-radius:12px;padding:12px;font-size:14px}
+  #ne-points-card .nep-games{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+  #ne-points-card .nep-game{background:#f7f8fa;border-radius:12px;padding:12px;text-align:center}
+  #ne-points-card .nep-game button{margin-top:8px;width:100%;border:0;border-radius:999px;padding:7px 0;font-weight:700;cursor:pointer;background:#0d9488;color:#fff}
+  #ne-points-card .nep-game button:disabled{background:#e5e7eb;color:#9ca3af;cursor:not-allowed}
+  #ne-points-card .nep-play{margin-top:12px;background:#f7f8fa;border-radius:12px;padding:16px;text-align:center}
+  #ne-points-card .nep-wheel{width:180px;height:180px;border-radius:50%;margin:10px auto;position:relative;transition:transform 3s cubic-bezier(.15,.9,.25,1);background:conic-gradient(#0d9488 0 51deg,#f59e0b 51deg 103deg,#38bdf8 103deg 154deg,#f472b6 154deg 206deg,#a78bfa 206deg 257deg,#34d399 257deg 309deg,#fbbf24 309deg 360deg)}
+  #ne-points-card .nep-wheel span{position:absolute;left:50%;top:50%;font-weight:800;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.4)}
+  #ne-points-card .nep-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  #ne-points-card .nep-opts button{border:0;border-radius:10px;padding:10px;background:#fff;font-weight:700;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  #ne-points-card .nep-scratch{position:relative;width:260px;height:110px;margin:10px auto;border-radius:12px;overflow:hidden;background:#fff}
+  #ne-points-card .nep-scratch .prize{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:#0d9488}
+  #ne-points-card .nep-scratch canvas{position:absolute;inset:0;touch-action:none}
+  #ne-points-card .nep-rules{margin-top:12px;font-size:12px;color:#9ca3af;line-height:1.7}
+</style>
+<script>
+(function () {
+  /* ===== 管理员配置：改这里即可 ===== */
+  var NE_POINTS_CONFIG = {
+    dailyPoints: 10,
+    streakRewards: { 3: 10, 7: 20 },
+    gamePoints: 5,        /* 猜海报答对奖励 */
+    wheelMax: 20,         /* 转盘随机 0~20 */
+    scratchMax: 10,       /* 刮刮乐随机 0~10 */
+    tiers: [
+      { cost: 100, days: 7 },
+      { cost: 300, days: 30 },
+      { cost: 1800, days: 180 },
+      { cost: 3600, days: 360 }
+    ],
+    redeemUrl: '/points/redeem',
+    eligibleTemplate: '自备网盘',
+    namespace: 'points',
+    key: 'account'
+  };
+  /* ===== 配置结束 ===== */
+
+  var root = document.getElementById('ne-points-card');
+  if (!root) return;
+  var CFG = NE_POINTS_CONFIG;
+  var state = null;
+
+  function todayStr(d) {
+    d = d || new Date();
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function addDays(dateStr, n) {
+    var d = new Date(dateStr + 'T00:00:00');
+    d.setDate(d.getDate() + n);
+    return todayStr(d);
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function storage(op, value) {
+    var body = { op: op, namespace: CFG.namespace, key: CFG.key };
+    if (op === 'set' || op === 'create') body.value = value;
+    return fetch('/api/user/extension-storage', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-NE-Extension': '1' },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error((j && (j.detail || j.message)) || ('HTTP ' + r.status));
+        return j;
+      });
+    });
+  }
+  function pickValue(j) {
+    if (!j || typeof j !== 'object') return null;
+    if (j.found === false) return null;
+    var v = j.value != null ? j.value
+      : (j.data && j.data.value != null ? j.data.value
+      : (j.data && typeof j.data === 'object' && 'balance' in j.data ? j.data : null));
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } }
+    return v && typeof v === 'object' ? v : null;
+  }
+  function loadState() {
+    return storage('get').then(function (j) {
+      var v = pickValue(j);
+      state = {
+        balance: Number(v && v.balance) || 0,
+        streak: Number(v && v.streak) || 0,
+        lastCheckin: (v && v.lastCheckin) || '',
+        lastGame: (v && v.lastGame) || '',
+        history: v && Array.isArray(v.history) ? v.history : []
+      };
+      return state;
+    });
+  }
+  function saveState() { return storage('set', state); }
+
+  function fetchTemplate() {
+    var token = '';
+    try {
+      token = new URLSearchParams(location.search).get('token')
+        || localStorage.getItem('emby_token') || '';
+    } catch (e) {}
+    var headers = {};
+    if (token) headers['Authorization'] = token;
+    return fetch('/api/user/info', { credentials: 'same-origin', headers: headers })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var u = (j && (j.data || j.user || j)) || {};
+        if (u && u.user && typeof u.user === 'object') u = u.user;
+        return u.template || u.template_name || u.group || u.group_name
+          || u.plan || u.package || '';
+      });
+  }
+
+  function weekHtml() {
+    var now = new Date();
+    var monday = new Date(now);
+    monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+    var names = ['一', '二', '三', '四', '五', '六', '日'];
+    var checked = {};
+    state.history.forEach(function (h) { if (h && h.date) checked[h.date] = true; });
+    if (state.lastCheckin) checked[state.lastCheckin] = true;
+    var html = '<div class="nep-week">';
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(monday); d.setDate(monday.getDate() + i);
+      var ds = todayStr(d);
+      var cls = 'nep-day' + (checked[ds] ? ' done' : '') + (ds === todayStr() ? ' today' : '');
+      html += '<div class="' + cls + '">周' + names[i] + '<b>'
+        + (checked[ds] ? '✓' : d.getDate()) + '</b></div>';
+    }
+    return html + '</div>';
+  }
+  function render(msg) {
+    var checkedToday = state.lastCheckin === todayStr();
+    var tiers = CFG.tiers.map(function (t) {
+      var ok = state.balance >= t.cost;
+      return '<div class="nep-tier"><b>' + t.cost + ' 积分</b>'
+        + '<div class="nep-muted">兑换 ' + t.days + ' 天</div>'
+        + '<button data-nep-redeem="' + t.cost + ':' + t.days + '"'
+        + (ok ? '' : ' disabled') + '>' + (ok ? '立即兑换' : '积分不足') + '</button></div>';
+    }).join('');
+    var hist = state.history.slice(0, 10).map(function (h) {
+      return '<div><span>' + esc(h.date) + ' ' + esc(h.note || '签到') + '</span>'
+        + '<span class="nep-plus">' + ((Number(h.points)||0) > 0 ? '+' : '') + (Number(h.points) || 0) + '</span></div>';
+    }).join('') || '<div class="nep-muted">暂无流水，先签个到吧</div>';
+
+    root.innerHTML = '<div class="nep-box">'
+      + '<div class="nep-head"><span class="nep-ico">★</span>积分签到</div>'
+      + '<div class="nep-sub"><div class="nep-row"><div>'
+      + '<div class="nep-muted">当前积分</div>'
+      + '<div class="nep-balance">' + state.balance + ' <small>分 · 已连续签到 '
+      + state.streak + ' 天</small></div></div>'
+      + '<button class="nep-btn" id="nep-checkin"' + (checkedToday ? ' disabled' : '') + '>'
+      + (checkedToday ? '今日已签到' : '每日签到 +' + CFG.dailyPoints) + '</button>'
+      + '</div>' + weekHtml() + '</div>'
+      + (msg ? '<div class="nep-muted" style="margin-top:10px">' + esc(msg) + '</div>' : '')
+      + gamesHtml()
+      + '<div id="nep-play"></div>'
+      + '<div class="nep-tiers">' + tiers + '</div>'
+      + '<div class="nep-hist">' + hist + '</div>'
+      + '<div class="nep-rules">规则：每日签到 +' + CFG.dailyPoints
+      + ' 分，连续签到 3 天额外 +10 分、7 天额外 +20 分（不叠加）；积分永久有效；'
+      + '每日小游戏三选一玩一次：转盘随机 0~20 分、猜海报答对 +5 分、刮刮乐随机 0~10 分；兑换成功自动延长到期时间。仅自备网盘用户参加。</div>'
+      + '</div>';
+    root.style.display = '';
+
+    var btn = document.getElementById('nep-checkin');
+    if (btn && !checkedToday) btn.addEventListener('click', checkin);
+    root.querySelectorAll('[data-nep-game]').forEach(function (b) {
+      b.addEventListener('click', function () { playGame(b.getAttribute('data-nep-game')); });
+    });
+    root.querySelectorAll('[data-nep-redeem]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = b.getAttribute('data-nep-redeem').split(':');
+        redeem(Number(p[0]), Number(p[1]), b);
+      });
+    });
+  }
+  function renderError(e) {
+    root.innerHTML = '<div class="nep-box"><div class="nep-head">'
+      + '<span class="nep-ico">★</span>积分签到</div>'
+      + '<div class="nep-err">积分加载失败，请刷新页面重试。'
+      + (e && e.message ? '（' + esc(e.message) + '）' : '') + '</div></div>';
+    root.style.display = '';
+  }
+
+
+  var QUIZ = [
+    ['一艘大船撞上冰山，穷小子与富家女的爱情','泰坦尼克号','阿凡达','海上钢琴师','珍珠港'],
+    ['蓝皮肤外星人守护潘多拉星球','阿凡达','星球大战','黑客帝国','异形'],
+    ['小男孩额头有闪电伤疤，骑扫帚上魔法学校','哈利·波特','纳尼亚传奇','指环王','加勒比海盗'],
+    ['一枚魔戒，霍比特人远征末日火山','指环王','霍比特人','权力的游戏','纳尼亚传奇'],
+    ['梦境里盗梦，陀螺转个不停','盗梦空间','星际穿越','黑客帝国','源代码'],
+    ['穿越虫洞寻找新家园，时间膨胀','星际穿越','地心引力','火星救援','2001太空漫游'],
+    ['小丑与蝙蝠侠在哥谭对决','蝙蝠侠：黑暗骑士','小丑','正义联盟','自杀小队'],
+    ['钢铁战甲、花花公子发明家','钢铁侠','美国队长','雷神','绿巨人'],
+    ['功夫熊猫学武打败雪豹','功夫熊猫','花木兰','狮子王','疯狂动物城'],
+    ['小丑鱼爸爸千里寻子','海底总动员','海底总动员2','鲨鱼故事','小美人鱼'],
+    ['冰雪女王艾莎唱着放下过去','冰雪奇缘','魔发奇缘','海洋奇缘','勇敢传说'],
+    ['兔子警官与狐狸搭档破案','疯狂动物城','爱宠大机密','欢乐好声音','头脑特工队'],
+    ['情绪小人在小女孩脑子里工作','头脑特工队','寻梦环游记','飞屋环游记','怪兽电力公司'],
+    ['亡灵节小男孩进入亡灵世界找曾祖父','寻梦环游记','头脑特工队','心灵奇旅','夏日友晴天'],
+    ['老爷爷用气球把房子飞上天','飞屋环游记','天外奇迹','机器人总动员','怪兽大学'],
+    ['垃圾清理机器人爱上EVE','机器人总动员','超能陆战队','玩具总动员','汽车总动员'],
+    ['牛仔胡迪与太空骑警巴斯','玩具总动员','海底总动员','怪兽电力公司','虫虫危机'],
+    ['赛车麦昆在66号公路迷路','汽车总动员','极品飞车','速度与激情','头文字D'],
+    ['光头强与熊大熊二在森林里斗智斗勇','熊出没','喜羊羊与灰太狼','大头儿子小头爸爸','猪猪侠'],
+    ['哪吒喊出我命由我不由天','哪吒之魔童降世','姜子牙','大圣归来','白蛇：缘起'],
+    ['齐天大圣归来护送小和尚','西游记之大圣归来','大闹天宫','西游降魔篇','悟空传'],
+    ['流浪地球计划推着地球逃离太阳','流浪地球','上海堡垒','疯狂的外星人','独行月球'],
+    ['战狼冷锋在非洲撤侨','战狼2','红海行动','湄公河行动','长津湖'],
+    ['药神程勇代购仿制药救病人','我不是药神','无名之辈','暴裂无声','嘉年华'],
+    ['夏洛穿越回高中追校花','夏洛特烦恼','西虹市首富','羞羞的铁拳','独行月球'],
+    ['王多鱼一个月花光十亿','西虹市首富','夏洛特烦恼','你好，李焕英','唐人街探案'],
+    ['唐仁秦风在泰国破案','唐人街探案','误杀','无双','心迷宫'],
+    ['李焕英穿越见到年轻妈妈','你好，李焕英','夏洛特烦恼','送你一朵小红花','我的姐姐'],
+    ['特工家族，爸爸是间谍妈妈是杀手女儿会读心','间谍过家家','名侦探柯南','哆啦A梦','蜡笔小新'],
+    ['机器猫从四次元口袋掏道具','哆啦A梦','名侦探柯南','樱桃小丸子','龙猫'],
+    ['小学生侦探身体变小破案','名侦探柯南','金田一','福尔摩斯','唐人街探案'],
+    ['龙猫在雨夜公交站等车','龙猫','千与千寻','天空之城','哈尔的移动城堡'],
+    ['千寻在汤屋给汤婆婆打工','千与千寻','龙猫','悬崖上的金鱼姬','借东西的小人阿莉埃蒂']
+  ];
+  function gamesHtml() {
+    var played = state.lastGame === todayStr();
+    function g(id, name, desc) {
+      return '<div class="nep-game"><b>' + name + '</b><div class="nep-muted">' + desc + '</div>'
+        + '<button data-nep-game="' + id + '"' + (played ? ' disabled' : '') + '>'
+        + (played ? '今日已玩' : '开始') + '</button></div>';
+    }
+    return '<div class="nep-games">'
+      + g('wheel', '幸运转盘', '随机 0~' + CFG.wheelMax + ' 分')
+      + g('quiz', '猜电影', '答对 +' + CFG.gamePoints + ' 分')
+      + g('scratch', '刮刮乐', '随机 0~' + CFG.scratchMax + ' 分')
+      + '</div>';
+  }
+  function awardGame(points, note) {
+    if (state.lastGame === todayStr()) { render('今天小游戏已经玩过了，明天再来。'); return; }
+    state.lastGame = todayStr();
+    state.balance += points;
+    state.history.unshift({ date: todayStr(), points: points, note: note });
+    state.history = state.history.slice(0, 50);
+    saveState().then(function () {
+      render(note + '，+' + points + ' 分。');
+    }).catch(function (e) { renderError(e); });
+  }
+  function playGame(kind) {
+    if (state.lastGame === todayStr()) { render('今天小游戏已经玩过了，明天再来。'); return; }
+    var box = document.getElementById('nep-play');
+    if (!box) return;
+    if (kind === 'wheel') {
+      var segs = [0, 5, 10, 5, 15, 10, 20];
+      var labels = segs.map(function (v, i) {
+        var a = i * (360 / segs.length) + 25;
+        return '<span style="transform:translate(-50%,-50%) rotate(' + a + 'deg) translateY(-68px) rotate(' + (-a) + 'deg)">' + v + '</span>';
+      }).join('');
+      box.innerHTML = '<div class="nep-play"><b>幸运转盘</b><div>▼</div>'
+        + '<div class="nep-wheel" id="nep-wheel">' + labels + '</div>'
+        + '<button class="nep-btn" id="nep-spin">开始抽奖</button></div>';
+      document.getElementById('nep-spin').addEventListener('click', function () {
+        this.disabled = true;
+        var idx = Math.floor(Math.random() * segs.length);
+        var pts = Math.min(segs[idx], CFG.wheelMax);
+        var wheel = document.getElementById('nep-wheel');
+        wheel.style.transform = 'rotate(' + (360 * 5 - idx * (360 / segs.length) - 25) + 'deg)';
+        setTimeout(function () { awardGame(pts, '幸运转盘'); }, 3200);
+      });
+    } else if (kind === 'quiz') {
+      var q = QUIZ[Math.floor(Math.random() * QUIZ.length)];
+      var opts = q.slice(1).sort(function () { return Math.random() - 0.5; });
+      box.innerHTML = '<div class="nep-play"><b>猜电影</b>'
+        + '<div style="margin-top:8px">' + esc(q[0]) + '</div><div class="nep-opts">'
+        + opts.map(function (o) { return '<button data-nep-ans="' + esc(o) + '">' + esc(o) + '</button>'; }).join('')
+        + '</div></div>';
+      box.querySelectorAll('[data-nep-ans]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var ok = b.getAttribute('data-nep-ans') === q[1];
+          awardGame(ok ? CFG.gamePoints : 0, ok ? '猜电影答对《' + q[1] + '》' : '猜电影答错（《' + q[1] + '》）');
+        });
+      });
+    } else if (kind === 'scratch') {
+      var pts = Math.floor(Math.random() * (CFG.scratchMax + 1));
+      box.innerHTML = '<div class="nep-play"><b>刮刮乐</b><div class="nep-muted">刮开涂层揭晓积分</div>'
+        + '<div class="nep-scratch"><div class="prize">+' + pts + ' 分</div>'
+        + '<canvas id="nep-scratch-c" width="260" height="110"></canvas></div></div>';
+      var cv = document.getElementById('nep-scratch-c');
+      var ctx = cv.getContext('2d');
+      ctx.fillStyle = '#9ca3af'; ctx.fillRect(0, 0, 260, 110);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('刮一刮', 130, 60);
+      var done = false, moves = 0;
+      function scratch(e) {
+        var r = cv.getBoundingClientRect();
+        var t = e.touches ? e.touches[0] : e;
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        ctx.arc((t.clientX - r.left) * 260 / r.width, (t.clientY - r.top) * 110 / r.height, 22, 0, 7);
+        ctx.fill();
+        if (++moves > 40 && !done) { done = true; setTimeout(function () { awardGame(pts, '刮刮乐'); }, 600); }
+      }
+      cv.addEventListener('mousemove', function (e) { if (e.buttons) scratch(e); });
+      cv.addEventListener('touchmove', function (e) { e.preventDefault(); scratch(e); }, { passive: false });
+      cv.addEventListener('click', scratch);
+    }
+  }
+
+  function redeem(cost, days, btn) {
+    if (state.balance < cost) { render('积分不足，还差 ' + (cost - state.balance) + ' 分。'); return; }
+    if (!confirm('确认用 ' + cost + ' 积分兑换 ' + days + ' 天？')) return;
+    if (btn) { btn.disabled = true; btn.textContent = '兑换中…'; }
+    fetch(CFG.redeemUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cost: cost })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || (j && (j.ok === false || j.status === 'error'))) {
+          throw new Error((j && (j.detail || j.message || j.error)) || ('HTTP ' + r.status));
+        }
+        return j;
+      });
+    }).then(function () {
+      state.balance -= cost;
+      state.history.unshift({ date: todayStr(), points: -cost, note: '兑换 ' + days + ' 天' });
+      state.history = state.history.slice(0, 50);
+      return saveState();
+    }).then(function () {
+      render('兑换成功，已延长 ' + days + ' 天，扣除 ' + cost + ' 积分。');
+    }).catch(function (e) {
+      render('兑换失败，未扣分：' + (e && e.message ? e.message : '请稍后再试'));
+    });
+  }
+
+  function checkin() {
+    var today = todayStr();
+    if (state.lastCheckin === today) { render('今天已经签过了，明天再来。'); return; }
+    var btn = document.getElementById('nep-checkin');
+    if (btn) { btn.disabled = true; btn.textContent = '签到中…'; }
+    state.streak = state.lastCheckin === addDays(today, -1) ? state.streak + 1 : 1;
+    var bonus = CFG.streakRewards[state.streak] || 0;
+    var gain = CFG.dailyPoints + bonus;
+    state.balance += gain;
+    state.lastCheckin = today;
+    state.history.unshift({
+      date: today, points: gain,
+      note: bonus ? '签到（含连续' + state.streak + '天奖励+' + bonus + '）' : '每日签到'
+    });
+    state.history = state.history.slice(0, 50);
+    saveState().then(function () {
+      render('签到成功 +' + gain + ' 分' + (bonus ? '，含连续奖励 +' + bonus : '') + '。');
+    }).catch(function (e) { renderError(e); });
+  }
+
+  fetchTemplate().then(function (tpl) {
+    if (tpl !== CFG.eligibleTemplate) { root.style.display = 'none'; return; }
+    return loadState().then(function () { render(); });
+  }).catch(function (e) {
+    if (state) renderError(e); else root.style.display = 'none';
+  });
+})();
+</script>
