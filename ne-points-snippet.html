@@ -6,48 +6,106 @@
   兑换调用 nextdock 容器 /points/redeem 自动延到期（密钥在容器里），成功后扣 NE 存储积分。
   改规则：只改下面 script 顶部的 NE_POINTS_CONFIG。
 -->
-<div id="ne-points-card" style="display:none"><div style="background:#fff;border-radius:16px;padding:18px;margin:12px 0;color:#6b7280;font-size:14px">★ 积分签到加载中…</div></div>
+<div id="ne-points-card" style="display:none"><div style="background:#fff;border:1px solid #e7ebee;border-radius:24px;padding:20px;margin:14px 0;color:#7c8794;box-shadow:0 1px 2px rgba(23,32,42,.04),0 10px 30px rgba(23,32,42,.05);font-size:14px">积分签到加载中…</div></div>
 <style>
-  #ne-points-card{font-family:inherit;color:#1f2937}
-  #ne-points-card .nep-box{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.06);margin:12px 0}
-  #ne-points-card .nep-head{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;margin-bottom:14px}
-  #ne-points-card .nep-ico{width:26px;height:26px;border-radius:8px;background:#e6f7f5;color:#0d9488;display:flex;align-items:center;justify-content:center;font-size:15px}
-  #ne-points-card .nep-sub{background:#f7f8fa;border-radius:12px;padding:14px}
-  #ne-points-card .nep-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-  #ne-points-card .nep-balance{font-size:30px;font-weight:800;line-height:1.1}
-  #ne-points-card .nep-balance small{font-size:13px;font-weight:600;color:#6b7280}
-  #ne-points-card .nep-muted{color:#6b7280;font-size:13px}
-  #ne-points-card .nep-btn{border:0;border-radius:999px;padding:10px 22px;font-size:15px;font-weight:700;cursor:pointer;background:#0d9488;color:#fff}
-  #ne-points-card .nep-btn:disabled{background:#d1d5db;color:#6b7280;cursor:not-allowed}
-  #ne-points-card .nep-week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:14px 0 4px;text-align:center}
-  #ne-points-card .nep-day{background:#f7f8fa;border-radius:10px;padding:8px 2px;font-size:12px;color:#6b7280}
-  #ne-points-card .nep-day b{display:block;font-size:14px;color:#1f2937;margin-top:2px}
-  #ne-points-card .nep-day.done{background:#e6f7f5;color:#0d9488}
-  #ne-points-card .nep-day.done b{color:#0d9488}
-  #ne-points-card .nep-day.today{outline:2px solid #0d9488}
-  #ne-points-card .nep-tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
-  @media(max-width:640px){#ne-points-card .nep-tiers{grid-template-columns:repeat(2,1fr)}}
-  #ne-points-card .nep-tier{background:#f7f8fa;border-radius:12px;padding:12px;text-align:center}
-  #ne-points-card .nep-tier b{font-size:16px}
-  #ne-points-card .nep-tier button{margin-top:8px;width:100%;border:0;border-radius:999px;padding:7px 0;font-weight:700;cursor:pointer;background:#0d9488;color:#fff}
-  #ne-points-card .nep-tier button:disabled{background:#e5e7eb;color:#9ca3af;cursor:not-allowed}
-  #ne-points-card .nep-hist{margin-top:14px;font-size:13px}
-  #ne-points-card .nep-hist div{display:flex;justify-content:space-between;padding:7px 2px;border-bottom:1px solid #f0f1f3}
-  #ne-points-card .nep-plus{color:#0d9488;font-weight:700}
-  #ne-points-card .nep-err{background:#fef2f2;color:#b91c1c;border-radius:12px;padding:12px;font-size:14px}
-  #ne-points-card .nep-games{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
-  #ne-points-card .nep-game{background:#f7f8fa;border-radius:12px;padding:12px;text-align:center}
-  #ne-points-card .nep-game button{margin-top:8px;width:100%;border:0;border-radius:999px;padding:7px 0;font-weight:700;cursor:pointer;background:#0d9488;color:#fff}
-  #ne-points-card .nep-game button:disabled{background:#e5e7eb;color:#9ca3af;cursor:not-allowed}
-  #ne-points-card .nep-play{margin-top:12px;background:#f7f8fa;border-radius:12px;padding:16px;text-align:center}
-  #ne-points-card .nep-wheel{width:180px;height:180px;border-radius:50%;margin:10px auto;position:relative;transition:transform 3s cubic-bezier(.15,.9,.25,1);background:conic-gradient(#0d9488 0 51deg,#f59e0b 51deg 103deg,#38bdf8 103deg 154deg,#f472b6 154deg 206deg,#a78bfa 206deg 257deg,#34d399 257deg 309deg,#fbbf24 309deg 360deg)}
+  #ne-points-card{--nep-teal:#0db39e;--nep-teal-dark:#07937f;--nep-teal-soft:#e2f6f2;--nep-gold:#d98a06;--nep-gold-soft:#fdf3df;--nep-gold-line:#f3ddae;--nep-inner:#f6f7f8;--nep-line:#e7ebee;--nep-ink:#17202a;--nep-muted:#7c8794;--nep-faint:#a5aeb8;--nep-green:#16a34a;--nep-red:#dc4a3a;font-family:inherit;color:var(--nep-ink);box-sizing:border-box}
+  #ne-points-card *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  #ne-points-card .nep-box{background:#fff;border:1px solid var(--nep-line);border-radius:24px;padding:20px;box-shadow:0 1px 2px rgba(23,32,42,.04),0 10px 30px rgba(23,32,42,.05);margin:14px 0}
+  #ne-points-card .nep-head{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:800;margin-bottom:16px}
+  #ne-points-card .nep-ico{color:var(--nep-teal);display:grid;place-items:center}
+  #ne-points-card .nep-pill{margin-left:auto;font-size:12px;font-weight:700;padding:5px 10px;border-radius:9px;background:var(--nep-gold-soft);border:1px solid var(--nep-gold-line);color:var(--nep-gold);white-space:nowrap}
+  #ne-points-card .nep-points-top{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap}
+  #ne-points-card .nep-points-lab{font-size:13px;color:var(--nep-muted);display:flex;align-items:center;gap:6px}
+  #ne-points-card .nep-coin{width:20px;height:20px;border-radius:50%;flex:none;display:inline-grid;place-items:center;background:radial-gradient(circle at 35% 30%,#ffd97a,#f0a81c 70%);color:#8a5a00;font-size:11px;font-weight:900;box-shadow:inset 0 0 0 2px rgba(255,255,255,.45)}
+  #ne-points-card .nep-balance{font-size:52px;font-weight:900;line-height:1.05;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+  #ne-points-card .nep-balance small{font-size:16px;font-weight:700;color:var(--nep-muted);letter-spacing:0;margin-left:4px}
+  #ne-points-card .nep-points-meta{margin-left:auto;text-align:right;font-size:13px;color:var(--nep-muted);line-height:1.75}
+  #ne-points-card .nep-points-meta b{color:var(--nep-ink);font-size:14.5px}
+  #ne-points-card .nep-muted{color:var(--nep-muted);font-size:13px}
+  #ne-points-card .nep-btn{width:100%;margin-top:18px;border:0;border-radius:16px;background:var(--nep-teal);color:#fff;font-size:17px;font-weight:800;padding:16px;min-height:44px;cursor:pointer;box-shadow:0 8px 20px rgba(13,179,158,.32);transition:background .25s,transform .1s}
+  #ne-points-card .nep-btn:active{transform:scale(.985)}
+  #ne-points-card .nep-btn small{display:block;font-size:12.5px;font-weight:600;opacity:.88;margin-top:3px}
+  #ne-points-card .nep-btn:disabled{background:var(--nep-inner);color:var(--nep-muted);box-shadow:none;border:1px solid var(--nep-line);cursor:default}
+  #ne-points-card .nep-btn:disabled .nep-btn-big{color:var(--nep-teal-dark)}
+  #ne-points-card .nep-week{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;margin-top:18px}
+  #ne-points-card .nep-day{background:var(--nep-inner);border:1px solid var(--nep-line);border-radius:14px;padding:10px 2px 9px;text-align:center}
+  #ne-points-card .nep-day .nep-wd{font-size:12px;color:var(--nep-muted);font-weight:600}
+  #ne-points-card .nep-day .nep-dt{font-size:15px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
+  #ne-points-card .nep-day .nep-st{height:20px;margin-top:5px;display:grid;place-items:center;font-size:11px;color:var(--nep-faint)}
+  #ne-points-card .nep-day.done{background:var(--nep-teal-soft);border-color:transparent}
+  #ne-points-card .nep-day.done .nep-st{color:var(--nep-teal-dark);font-weight:900;font-size:14px}
+  #ne-points-card .nep-day.today{border:2px solid var(--nep-teal);background:#fff}
+  #ne-points-card .nep-day.today .nep-st{color:var(--nep-teal-dark);font-weight:800}
+  #ne-points-card .nep-day.today.done{background:var(--nep-teal-soft)}
+  #ne-points-card .nep-streak{margin-top:14px;background:var(--nep-gold-soft);border:1px solid var(--nep-gold-line);border-radius:16px;padding:14px 16px}
+  #ne-points-card .nep-streak-row{display:flex;align-items:center;gap:10px;font-size:14px;flex-wrap:wrap}
+  #ne-points-card .nep-streak b{color:var(--nep-gold)}
+  #ne-points-card .nep-streak-hint{margin-left:auto;font-size:12.5px;color:var(--nep-muted);text-align:right}
+  #ne-points-card .nep-dots{display:flex;gap:6px;margin-top:11px}
+  #ne-points-card .nep-dots i{flex:1;height:7px;border-radius:99px;background:var(--nep-line)}
+  #ne-points-card .nep-dots i.on{background:#f0a81c}
+  #ne-points-card .nep-streak-sub{font-size:12.5px;color:var(--nep-muted);margin-top:9px;line-height:1.6}
+  #ne-points-card .nep-sec{font-size:16px;font-weight:800;margin:22px 0 12px;display:flex;align-items:center;gap:8px}
+  #ne-points-card .nep-sec .nep-pill{margin-left:auto}
+  #ne-points-card .nep-pill.teal{background:var(--nep-teal-soft);border-color:transparent;color:var(--nep-teal-dark)}
+  #ne-points-card .nep-games{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  #ne-points-card .nep-game{background:var(--nep-inner);border:1px solid var(--nep-line);border-radius:18px;padding:16px 10px;text-align:center;display:flex;flex-direction:column;align-items:center}
+  #ne-points-card .nep-game-ic{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;margin-bottom:9px}
+  #ne-points-card .nep-game-ic.t{background:var(--nep-teal-soft);color:var(--nep-teal-dark)}
+  #ne-points-card .nep-game-ic.r{background:#fdeceb;color:var(--nep-red)}
+  #ne-points-card .nep-game-ic.g{background:var(--nep-gold-soft);color:var(--nep-gold)}
+  #ne-points-card .nep-game b{font-size:15px}
+  #ne-points-card .nep-game .nep-muted{margin-top:3px;font-size:12px;line-height:1.5}
+  #ne-points-card .nep-game button{margin-top:auto;padding-top:0;width:100%;min-height:44px;border:0;border-radius:10px;padding:10px 0;font-weight:800;cursor:pointer;background:var(--nep-teal);color:#fff}
+  #ne-points-card .nep-game button:disabled{background:var(--nep-line);color:var(--nep-muted);cursor:default}
+  #ne-points-card .nep-game .nep-game-btnwrap{width:100%;margin-top:12px}
+  #ne-points-card .nep-play{margin-top:12px;background:var(--nep-inner);border:1px solid var(--nep-line);border-radius:18px;padding:18px 16px;text-align:center}
+  #ne-points-card .nep-play .nep-btn{max-width:320px}
+  #ne-points-card .nep-wheel{width:180px;height:180px;border-radius:50%;margin:10px auto;position:relative;transition:transform 3s cubic-bezier(.15,.9,.25,1);background:conic-gradient(#0db39e 0 51deg,#f59e0b 51deg 103deg,#38bdf8 103deg 154deg,#f472b6 154deg 206deg,#a78bfa 206deg 257deg,#34d399 257deg 309deg,#fbbf24 309deg 360deg)}
   #ne-points-card .nep-wheel span{position:absolute;left:50%;top:50%;font-weight:800;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.4)}
   #ne-points-card .nep-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-  #ne-points-card .nep-opts button{border:0;border-radius:10px;padding:10px;background:#fff;font-weight:700;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-  #ne-points-card .nep-scratch{position:relative;width:260px;height:110px;margin:10px auto;border-radius:12px;overflow:hidden;background:#fff}
-  #ne-points-card .nep-scratch .prize{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:#0d9488}
-  #ne-points-card .nep-scratch canvas{position:absolute;inset:0;touch-action:none}
-  #ne-points-card .nep-rules{margin-top:12px;font-size:12px;color:#9ca3af;line-height:1.7}
+  #ne-points-card .nep-opts button{border:1px solid var(--nep-line);border-radius:12px;padding:12px 8px;min-height:44px;background:#fff;font-weight:700;cursor:pointer}
+  #ne-points-card .nep-opts button:active{border-color:var(--nep-teal);background:var(--nep-teal-soft)}
+  #ne-points-card .nep-scratch{position:relative;width:min(260px,100%);height:110px;margin:10px auto;border-radius:12px;overflow:hidden;background:#fff}
+  #ne-points-card .nep-scratch .prize{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;color:var(--nep-teal-dark)}
+  #ne-points-card .nep-scratch canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+  #ne-points-card .nep-tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;grid-auto-rows:1fr}
+  #ne-points-card .nep-tier{background:var(--nep-inner);border:1px solid var(--nep-line);border-radius:18px;padding:17px 16px;position:relative;display:flex;flex-direction:column}
+  #ne-points-card .nep-tier .nep-days{font-size:26px;font-weight:900;line-height:1.1}
+  #ne-points-card .nep-tier .nep-days small{font-size:14px;font-weight:700;color:var(--nep-muted)}
+  #ne-points-card .nep-tier .nep-cost{margin-top:8px;font-size:14px;font-weight:800;color:var(--nep-gold);display:flex;align-items:center;gap:6px}
+  #ne-points-card .nep-tier .nep-per{font-size:12px;color:var(--nep-muted);margin-top:4px;margin-bottom:13px}
+  #ne-points-card .nep-tier .nep-flag{position:absolute;top:-9px;right:12px;font-size:11px;font-weight:800;color:#fff;background:var(--nep-gold);padding:3px 9px;border-radius:999px}
+  #ne-points-card .nep-tier button{margin-top:auto;width:100%;min-height:44px;border:0;border-radius:10px;padding:10px;font-size:13px;font-weight:800;cursor:pointer;background:var(--nep-teal);color:#fff}
+  #ne-points-card .nep-tier button:disabled{background:var(--nep-line);color:var(--nep-muted);cursor:default}
+  #ne-points-card .nep-tier.locked{opacity:.62}
+  #ne-points-card .nep-hist{margin-top:6px}
+  #ne-points-card .nep-hist-row{display:flex;align-items:center;gap:12px;padding:12px 2px}
+  #ne-points-card .nep-hist-row+.nep-hist-row{border-top:1px solid var(--nep-line)}
+  #ne-points-card .nep-hist-ic{width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;background:var(--nep-inner);border:1px solid var(--nep-line);color:var(--nep-muted)}
+  #ne-points-card .nep-hist-t{font-weight:700;font-size:14.5px}
+  #ne-points-card .nep-hist-d{font-size:12px;color:var(--nep-muted);margin-top:2px}
+  #ne-points-card .nep-hist-amt{margin-left:auto;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #ne-points-card .nep-plus{color:var(--nep-green)}
+  #ne-points-card .nep-minus{color:var(--nep-red)}
+  #ne-points-card .nep-msg{margin-top:14px;background:var(--nep-teal-soft);color:var(--nep-teal-dark);border-radius:14px;padding:12px 14px;font-size:14px;font-weight:700}
+  #ne-points-card .nep-err{background:#fef2f2;color:#b91c1c;border-radius:14px;padding:14px;font-size:14px;line-height:1.6;word-break:break-word}
+  #ne-points-card .nep-rules{margin-top:16px;font-size:12.5px;color:var(--nep-muted);line-height:1.9}
+  #ne-points-card .nep-rules b{color:var(--nep-ink)}
+  @media(max-width:640px){
+    #ne-points-card .nep-box{padding:18px 16px;border-radius:22px}
+    #ne-points-card .nep-balance{font-size:46px}
+    #ne-points-card .nep-points-meta{margin-left:0;text-align:left;width:100%}
+    #ne-points-card .nep-tiers{grid-template-columns:repeat(2,1fr)}
+    #ne-points-card .nep-week{gap:5px}
+    #ne-points-card .nep-day{padding:8px 1px 7px;border-radius:12px}
+    #ne-points-card .nep-games{gap:8px}
+    #ne-points-card .nep-game{padding:14px 6px}
+    #ne-points-card .nep-game b{font-size:14px}
+    #ne-points-card .nep-streak-hint{margin-left:0;text-align:left;width:100%}
+  }
+  @media(max-width:380px){#ne-points-card .nep-balance{font-size:42px}#ne-points-card .nep-head{font-size:17px}}
+  @media(prefers-reduced-motion:reduce){#ne-points-card *{transition-duration:.01ms!important}}
 </style>
 <script>
 (function () {
@@ -250,47 +308,85 @@
     monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
     var names = ['一', '二', '三', '四', '五', '六', '日'];
     var checked = {};
-    state.history.forEach(function (h) { if (h && h.date) checked[h.date] = true; });
+    state.history.forEach(function (h) { if (h && h.date && /签到/.test(h.note || '')) checked[h.date] = true; });
     if (state.lastCheckin) checked[state.lastCheckin] = true;
     var html = '<div class="nep-week">';
     for (var i = 0; i < 7; i++) {
       var d = new Date(monday); d.setDate(monday.getDate() + i);
       var ds = todayStr(d);
       var cls = 'nep-day' + (checked[ds] ? ' done' : '') + (ds === todayStr() ? ' today' : '');
-      html += '<div class="' + cls + '">周' + names[i] + '<b>'
-        + (checked[ds] ? '✓' : d.getDate()) + '</b></div>';
+      var st = checked[ds] ? '✓' : (ds === todayStr() ? '今天' : '+' + CFG.dailyPoints);
+      html += '<div class="' + cls + '"><div class="nep-wd">周' + names[i] + '</div>'
+        + '<div class="nep-dt">' + d.getDate() + '</div><div class="nep-st">' + st + '</div></div>';
     }
     return html + '</div>';
   }
+  var NEP_CAL = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+  function nepHead() {
+    return '<div class="nep-head"><span class="nep-ico">' + NEP_CAL + '</span>积分签到'
+      + '<span class="nep-pill">积分永久有效</span></div>';
+  }
   function render(msg) {
     var checkedToday = state.lastCheckin === todayStr();
+    var nextStreak = checkedToday ? state.streak
+      : (state.lastCheckin === addDays(todayStr(), -1) ? state.streak + 1 : 1);
+    var nextBonus = CFG.streakRewards[nextStreak] || 0;
+    var checkinSub = checkedToday
+      ? '明天再来，连续签到 3 天奖 +10 分、7 天奖 +20 分'
+      : '今日签到 +' + CFG.dailyPoints + ' 分'
+        + (nextBonus ? '，达成连续 ' + nextStreak + ' 天再奖 +' + nextBonus + ' 分' : '');
+    var streakHint = checkedToday
+      ? (CFG.streakRewards[state.streak] ? '连续 ' + state.streak + ' 天奖励已到账' : '保持连续，3 天 / 7 天有额外奖励')
+      : (nextBonus ? '今天签到即达 ' + nextStreak + ' 天，奖 <b>+' + nextBonus + ' 分</b>'
+                   : '连续 3 天奖 +10 分 · 连续 7 天奖 +20 分');
+    var dots = '';
+    for (var di = 0; di < 7; di++) dots += '<i class="' + (di < Math.min(state.streak, 7) ? 'on' : '') + '"></i>';
+    var flags = { 30: '最划算', 360: '最省心' };
     var tiers = CFG.tiers.map(function (t) {
       var ok = state.balance >= t.cost;
-      return '<div class="nep-tier"><b>' + t.cost + ' 积分</b>'
-        + '<div class="nep-muted">兑换 ' + t.days + ' 天</div>'
+      var per = (t.cost / t.days).toFixed(t.cost % t.days ? 1 : 0);
+      return '<div class="nep-tier' + (ok ? '' : ' locked') + '">'
+        + (flags[t.days] ? '<span class="nep-flag">' + flags[t.days] + '</span>' : '')
+        + '<div class="nep-days">' + t.days + ' <small>天</small></div>'
+        + '<div class="nep-cost"><span class="nep-coin">分</span>' + t.cost + ' 分</div>'
+        + '<div class="nep-per">约 ' + per + ' 分 / 天</div>'
         + '<button data-nep-redeem="' + t.cost + ':' + t.days + '"'
-        + (ok ? '' : ' disabled') + '>' + (ok ? '立即兑换' : '积分不足') + '</button></div>';
+        + (ok ? '' : ' disabled') + '>' + (ok ? '立即兑换' : '还差 ' + (t.cost - state.balance) + ' 分') + '</button></div>';
     }).join('');
     var hist = state.history.slice(0, 10).map(function (h) {
-      return '<div><span>' + esc(h.date) + ' ' + esc(h.note || '签到') + '</span>'
-        + '<span class="nep-plus">' + ((Number(h.points)||0) > 0 ? '+' : '') + (Number(h.points) || 0) + '</span></div>';
+      var pts = Number(h.points) || 0;
+      return '<div class="nep-hist-row"><span class="nep-hist-ic">' + NEP_CAL + '</span>'
+        + '<span><span class="nep-hist-t">' + esc(h.note || '签到') + '</span>'
+        + '<div class="nep-hist-d">' + esc(h.date) + '</div></span>'
+        + '<span class="nep-hist-amt ' + (pts >= 0 ? 'nep-plus' : 'nep-minus') + '">'
+        + (pts > 0 ? '+' : '') + pts + '</span></div>';
     }).join('') || '<div class="nep-muted">暂无流水，先签个到吧</div>';
 
     root.innerHTML = '<div class="nep-box">'
-      + '<div class="nep-head"><span class="nep-ico">★</span>积分签到</div>'
-      + '<div class="nep-sub"><div class="nep-row"><div>'
-      + '<div class="nep-muted">当前积分</div>'
-      + '<div class="nep-balance">' + state.balance + ' <small>分 · 已连续签到 '
-      + state.streak + ' 天</small></div></div>'
+      + nepHead()
+      + '<div class="nep-points-top"><div>'
+      + '<div class="nep-points-lab"><span class="nep-coin">分</span>当前积分</div>'
+      + '<div class="nep-balance">' + state.balance + '<small>分</small></div></div>'
+      + '<div class="nep-points-meta">已连续签到 <b>' + state.streak + ' 天</b><br>'
+      + (checkedToday ? '今日已签到，明天继续' : '今日还没签到') + '</div></div>'
       + '<button class="nep-btn" id="nep-checkin"' + (checkedToday ? ' disabled' : '') + '>'
-      + (checkedToday ? '今日已签到' : '每日签到 +' + CFG.dailyPoints) + '</button>'
-      + '</div>' + weekHtml() + '</div>'
-      + (msg ? '<div class="nep-muted" style="margin-top:10px">' + esc(msg) + '</div>' : '')
+      + '<span class="nep-btn-big">' + (checkedToday ? '✓ 今日已签到' : '立即签到') + '</span>'
+      + '<small>' + checkinSub + '</small></button>'
+      + weekHtml()
+      + '<div class="nep-streak"><div class="nep-streak-row">'
+      + '<span>连续签到 <b>' + state.streak + ' 天</b></span>'
+      + '<span class="nep-streak-hint">' + streakHint + '</span></div>'
+      + '<div class="nep-dots">' + dots + '</div>'
+      + '<div class="nep-streak-sub">连续 3 天奖 +10 分 · 连续 7 天奖 +20 分（两档不叠加）。断签后连续天数重新计算，积分不清零。</div></div>'
+      + (msg ? '<div class="nep-msg">' + esc(msg) + '</div>' : '')
+      + '<div class="nep-sec">每日小游戏<span class="nep-pill teal">三选一 · 每天一次</span></div>'
       + gamesHtml()
       + '<div id="nep-play"></div>'
+      + '<div class="nep-sec">积分兑换时长<span class="nep-pill teal">直接延到期日</span></div>'
       + '<div class="nep-tiers">' + tiers + '</div>'
+      + '<div class="nep-sec">积分流水<span class="nep-pill">最近记录</span></div>'
       + '<div class="nep-hist">' + hist + '</div>'
-      + '<div class="nep-rules">规则：每日签到 +' + CFG.dailyPoints
+      + '<div class="nep-rules"><b>规则：</b>每日签到 +' + CFG.dailyPoints
       + ' 分，连续签到 3 天额外 +10 分、7 天额外 +20 分（不叠加）；积分永久有效；'
       + '每日小游戏三选一玩一次：转盘随机 0~20 分、猜海报答对 +5 分、刮刮乐随机 0~10 分；兑换成功自动延长到期时间。仅自备网盘用户参加。</div>'
       + '</div>';
@@ -309,8 +405,7 @@
     });
   }
   function renderError(e) {
-    root.innerHTML = '<div class="nep-box"><div class="nep-head">'
-      + '<span class="nep-ico">★</span>积分签到</div>'
+    root.innerHTML = '<div class="nep-box">' + nepHead()
       + '<div class="nep-err">积分加载失败，请刷新页面重试。'
       + (e && e.message ? '（' + esc(e.message) + '）' : '') + '</div></div>';
     syncVisibility();
@@ -354,15 +449,21 @@
   ];
   function gamesHtml() {
     var played = state.lastGame === todayStr();
-    function g(id, name, desc) {
-      return '<div class="nep-game"><b>' + name + '</b><div class="nep-muted">' + desc + '</div>'
-        + '<button data-nep-game="' + id + '"' + (played ? ' disabled' : '') + '>'
-        + (played ? '今日已玩' : '开始') + '</button></div>';
+    var icons = {
+      wheel: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="1.6"/><path d="M12 3.5v7M12 13.5v7M3.5 12h7M13.5 12h7"/></svg>',
+      quiz: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7.5 5v14M16.5 5v14M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21"/></svg>',
+      scratch: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M12 10v10M4 14.5h16M12 10a2.8 2.8 0 1 1 2.8-2.8c0 1.8-2.8 2.8-2.8 2.8zm0 0a2.8 2.8 0 1 0-2.8-2.8c0 1.8 2.8 2.8 2.8 2.8z"/></svg>'
+    };
+    function g(id, name, desc, cls) {
+      return '<div class="nep-game"><span class="nep-game-ic ' + cls + '">' + icons[id] + '</span>'
+        + '<b>' + name + '</b><div class="nep-muted">' + desc + '</div>'
+        + '<div class="nep-game-btnwrap"><button data-nep-game="' + id + '"' + (played ? ' disabled' : '') + '>'
+        + (played ? '今日已玩' : '开始') + '</button></div></div>';
     }
     return '<div class="nep-games">'
-      + g('wheel', '幸运转盘', '随机 0~' + CFG.wheelMax + ' 分')
-      + g('quiz', '猜电影', '答对 +' + CFG.gamePoints + ' 分')
-      + g('scratch', '刮刮乐', '随机 0~' + CFG.scratchMax + ' 分')
+      + g('wheel', '幸运转盘', '随机 0~' + CFG.wheelMax + ' 分', 't')
+      + g('quiz', '猜电影', '答对 +' + CFG.gamePoints + ' 分', 'g')
+      + g('scratch', '刮刮乐', '随机 0~' + CFG.scratchMax + ' 分', 'r')
       + '</div>';
   }
   function awardGame(points, note) {
@@ -513,8 +614,7 @@
     return false;
   }
   function renderDebug(title, detail) {
-    root.innerHTML = '<div class="nep-box"><div class="nep-head">'
-      + '<span class="nep-ico">★</span>积分签到</div>'
+    root.innerHTML = '<div class="nep-box">' + nepHead()
       + '<div class="nep-muted">' + esc(title) + '</div>'
       + (detail ? '<div style="margin-top:6px;font-size:12px;color:#9ca3af">' + esc(detail) + '</div>' : '')
       + '</div>';
