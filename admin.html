@@ -67,17 +67,34 @@ section{scroll-margin-top:16px}
  p{word-break:break-word;line-height:1.6}
 }
 @media(max-width:380px){.cards{grid-template-columns:1fr}.nav a{font-size:11px}}
+
+.lic{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:12px;background:linear-gradient(145deg,#ffc93f,#f5a623);color:#17202a;font-size:20px;flex:none}
+.logo{display:flex;align-items:center;gap:12px}.avatar{margin-left:auto;width:40px;height:40px;border-radius:50%;background:#24365a;color:#ffc93f;display:grid;place-items:center;font-weight:800}
+.pt{font-size:28px;margin:4px 0}.ps{color:#68778a;margin:0 0 10px}.run{display:inline-flex;gap:7px;align-items:center;background:#e6f6ec;color:#12805c;padding:6px 12px;border-radius:99px;font-weight:700;font-size:13px}.run span{width:8px;height:8px;border-radius:50%;background:#16a34a}
+.card .t{display:flex;justify-content:space-between;gap:8px;align-items:center}.badge{white-space:nowrap}.badge.gold{background:#fdf3df;color:#d98a06}.badge.blue{background:#e8f0fe;color:#2563eb}
+.bar{height:150px;align-items:stretch;padding-top:24px}.bar .col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;background:none;min-height:0}
+.bar .col span{position:static;font-weight:700}.bar .fill{width:100%;background:linear-gradient(#ffc93f,#f5a623);border-radius:10px;min-height:8px}.bar .fill.today{background:#2563eb}.bar em{font-style:normal;color:#68778a;font-size:12px}
+.nav a i{font-style:normal;font-size:18px;line-height:1}
+@media(max-width:820px){
+ .side{padding:16px}.main{padding-top:16px}.pt{font-size:26px}
+ .cards{grid-template-columns:1fr 1fr}.card .v{font-size:26px}
+ .tscroll{overflow:visible;margin:0;padding:0}.tscroll table{min-width:0}
+ thead{display:none}tbody tr{display:block;background:#f8fafc;border:1px solid #edf0f3;border-radius:14px;padding:12px;margin-top:10px}
+ tbody td{display:flex;justify-content:space-between;gap:12px;border:0;padding:5px 0;word-break:break-all}
+ tbody td[data-l]::before{content:attr(data-l);color:#68778a;flex:none}
+ tbody td:first-child{font-size:16px}.ops{gap:8px}.ops button{flex:1}
+ .nav a{flex-direction:column;gap:2px;min-height:52px}.nav a.on{background:#2a2113;color:#ffc93f}
+}
+@media(max-width:380px){.cards{grid-template-columns:1fr 1fr}.card{padding:12px}.card .v{font-size:22px}}
 </style></head><body>
 <div id="login" class="hide"><h2>帧界积分后台</h2>
 <input id="lu" placeholder="管理员账号"><input id="lp" type="password" placeholder="密码">
 <button style="width:100%" onclick="login()">登录</button><p id="le" style="color:#c0392b"></p></div>
 <div id="app" class="hide">
-<aside class="side"><div class="logo">分 帧界积分<small>Points Admin · nextdock</small></div>
-<nav class="nav" id="nav">
-<a href="#overview" class="on">概览</a><a href="#users">用户积分</a><a href="#grant">批量发放</a>
-<a href="#redeem">兑换记录</a><a href="#ledger">积分流水</a><a href="#rules">规则与资格</a></nav>
+<aside class="side"><div class="logo"><span class="lic">分</span><span>帧界积分<small>Points Admin</small></span><span class="avatar">M</span></div>
+<nav class="nav" id="nav"><a href="#overview" class="on"><i>▦</i>概览</a><a href="#users"><i>👤</i>用户</a><a href="#grant"><i>🎁</i>发放</a><a href="#redeem"><i>⇄</i>兑换</a><a href="#ledger"><i>☰</i>流水</a><a href="#rules"><i>🛡</i>规则</a></nav>
 <div class="who">master<br>积分管理员 · 独立登录</div></aside>
-<main class="main">
+<main class="main"><h1 class="pt">积分管理后台</h1><p class="ps">签到 · 小游戏 · 兑换时长 — 仅「自备网盘」用户参加</p><p class="run"><span></span>容器运行中</p>
 <section id="overview"><div class="cards" id="kpis"></div>
 <div class="sec"><h2>近 7 日签到人数</h2><div class="bar" id="week"></div></div></section>
 <section class="sec" id="users"><h2>用户积分</h2>
@@ -119,12 +136,12 @@ async function login(){try{await api("/admin/api/login","POST",{username:$("lu")
  catch(e){$("le").textContent=e.message}}
 async function init(){$("login").classList.add("hide");$("app").classList.remove("hide");
  const o=await api("/admin/api/overview");
- $("kpis").innerHTML=[["自备网盘用户",o.eligible+" 人","全站 "+o.total_users+" 人，其余入口隐藏"],
- ["总积分池",o.points_pool+" 分","当前积分合计"],["今日签到",o.today_checkin+" / "+o.eligible+" 人","每日 +10"],
- ["今日兑换",o.today_redeem_count+" 笔 · "+o.today_redeem_points+" 分","延到期日"]]
- .map(x=>`<div class="card"><div class="t">${x[0]}</div><div class="v">${x[1]}</div><div class="s">${x[2]}</div></div>`).join("");
+ $("kpis").innerHTML=[["自备网盘用户",o.eligible+" 人","全站 "+o.total_users+" 人，其余入口隐藏","可参加",""],
+ ["总积分池",o.points_pool.toLocaleString()+" 分","当前积分合计","未兑换","gold"],["今日签到",o.today_checkin+" / "+o.eligible+" 人","签到率 "+(o.eligible?Math.round(o.today_checkin/o.eligible*100):0)+"%","每日 +10","blue"],
+ ["今日兑换",o.today_redeem_count+" 笔 · "+o.today_redeem_points+" 分","延到期日","延到期日","grey"]]
+ .map(x=>`<div class="card"><div class="t">${x[0]}<span class="badge ${x[4]}">${x[3]}</span></div><div class="v">${x[1]}</div><div class="s">${x[2]}</div></div>`).join("");
  const mx=Math.max(1,...o.week.map(x=>x.n));
- $("week").innerHTML=o.week.map(x=>`<div style="height:${x.n/mx*90+8}%"><span>${x.n}</span></div>`).join("");
+ $("week").innerHTML=o.week.map((x,i)=>{const wd="日一二三四五六"[new Date(x.day+"T00:00").getDay()];return `<div class="col"><span>${x.n}</span><div class="fill${i===o.week.length-1?" today":""}" style="height:${Math.max(8,x.n/mx*100)}%"></div><em>${i===o.week.length-1?"今天":"周"+wd}</em></div>`}).join("");
  $("groups").innerHTML=Object.entries(o.groups).map(([k,v])=>`<div class="card"><div class="v">${v} 人</div><div class="s">${k}${k==="自备网盘"?" · 可参加":" · 隐藏"}</div></div>`).join("");
  const c=o.config;$("cfg_checkin").value=c.checkin_points;$("cfg_s3").value=c.streak3_bonus;
  $("cfg_s7").value=c.streak7_bonus;
@@ -133,8 +150,8 @@ async function init(){$("login").classList.add("hide");$("app").classList.remove
 async function loadUsers(){const d=await api("/admin/api/users?search="+encodeURIComponent($("search").value));
  $("utbody").innerHTML=d.users.map(u=>`<tr><td><b>${u.username}</b></td>
  <td><span class="badge ${u.template==="自备网盘"?"":"grey"}">${u.template||"N/A"}</span></td>
- <td><b>${u.points}</b></td><td>${u.streak} 天</td><td>${u.gained}</td><td>${u.redeemed}</td>
- <td>${u.last_checkin||"-"}</td><td><button onclick="openAdj('${u.username}')">调整积分</button>
+ <td data-l="当前积分"><b>${u.points}</b></td><td data-l="连续签到">${u.streak} 天</td><td data-l="累计获得">${u.gained}</td><td data-l="累计兑换">${u.redeemed}</td>
+ <td data-l="最后签到">${u.last_checkin||"-"}</td><td class="ops"><button onclick="openAdj('${u.username}')">调整积分</button>
  <button class="ghost" onclick="showLedger('${u.username}')">看流水</button></td></tr>`).join("")}
 function openAdj(u){adjUser=u;$("adjtitle").textContent="调整积分 · "+u;$("adj").showModal()}
 async function doAdjust(){await api("/admin/api/adjust","POST",{username:adjUser,delta:+$("adjamt").value,note:$("adjnote").value});
