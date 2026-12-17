@@ -42,9 +42,20 @@ class SyncTest(unittest.TestCase):
         del app.MOCK_USERS['new']
         self.assertNotIn('new', self.listing())
 
+    def test_temporary(self):
+        app.MOCK_USERS["tmp"] = dict(app.MOCK_USERS["alice"], username="tmp", in_temporary_list=True)
+        self.assertNotIn("tmp", app.fetch_users())
+        self.assertTrue(self.listing()["tmp"]["temporary"])
+        self.assertTrue(app.user_overview("tmp")["eligible"])
+        app.MOCK_USERS["tmp"].update(template="another", in_temporary_list=False)
+        self.assertEqual(self.listing()["tmp"]["template"], "another")
+        self.assertFalse(self.listing()["tmp"]["temporary"])
+        self.assertEqual(len(self.listing()), 4)
+        self.assertFalse(app.lookup_user("tm"))
+
     def test_pagination(self):
         pages = [{'data': [{'username': str(i)}], 'total': 3} for i in range(3)]
-        with patch.object(app, 'ne_request', side_effect=pages):
+        with patch.object(app, 'ne_request', side_effect=pages + [{'temp_user_list': []}]):
             self.assertEqual(len(self.listing()), 3)
         with patch.object(app, 'ne_request', return_value=pages[0]):
             with self.assertRaises(app.BizError):

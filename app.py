@@ -241,9 +241,14 @@ def mock_ne(method, path, body, cookie):
             raise urllib.error.HTTPError(path, 401, "unauthorized", None, None)
         u = dict(u); u["expiry_date"] = _mock_expiry.get(name, u["expiry_date"])
         return {"user": u}
+    if path.startswith("/api/stats"):
+        return {"temp_user_list": [n for n, u in MOCK_USERS.items() if u.get("in_temporary_list")]}
     if path.startswith("/api/users/list"):
         data = {}
+        search = parse_qs(urlparse(path).query).get("search", [""])[0]
         for n, u in MOCK_USERS.items():
+            if (not search and u.get("in_temporary_list")) or search not in n:
+                continue
             x = dict(u); x["expiry_date"] = _mock_expiry.get(n, u["expiry_date"]); data[n] = x
         return {"status": "success", "total": len(data), "data": data}
     if path.startswith("/api/users/batch_expiry"):
@@ -252,10 +257,11 @@ def mock_ne(method, path, body, cookie):
         return {"status": "success", "count": len(body["users"])}
     raise urllib.error.HTTPError(path, 404, "not found", None, None)
 
-def fetch_users():
+def fetch_users(search=""):
+    query = "&search=" + quote(search, safe="") if search else ""
     users, limit = {}, 200
     for page in range(1, 501):
-        r = ne_request("GET", f"/api/users/list?page={page}&pageSize={limit}", api_key=True)
+        r = ne_request("GET", f"/api/users/list?page={page}&pageSize={limit}{query}", api_key=True)
         if not isinstance(r, dict) or r.get("status") in ("error", "failed") or r.get("success") is False:
             raise BizError("NE 未能返回用户列表")
         data = r.get("data")
@@ -283,22 +289,57 @@ def fetch_users():
             return users
     raise BizError("NE 用户列表分页超出范围")
 
-def ne_all_users(force=False):
+def lookup_user(username):
+    # The normal NE directory excludes accounts on the temporary list.
+    # A search can return partial matches, so always require the exact name.
+    return fetch_users(username).get(username) or {}
+
+
+def directory():
+    users = fetch_users()
+    warnings = []
+    try:
+        stats = ne_request("GET", "/api/stats?refresh=true", api_key=True, timeout=8)
+        names = stats.get("temp_user_list")
+        if not isinstance(names, list) or len(names) != int(stats.get("temp_users", len(names))):
+            raise ValueError()
+    except Exception:
+        return users, "NE 临时名单无法读取，当前仅显示普通列表"
+    for name in dict.fromkeys(n for n in names if isinstance(n, str) and n):
+        if name in users:
+            continue
+        try:
+            row = lookup_user(name)
+        except Exception:
+            row = None
+        if row:
+            users[name] = dict(row, in_temporary_list=True)
+        else:
+            warnings.append(name)
+    if warnings or any(not isinstance(n, str) or not n for n in names):
+        return users, "部分临时账号尚未同步，请重试"
+    return users, ""
+
+
+def ne_all_users(force=False, require_complete=False):
     started = time.monotonic()
     with _ne_lock:
-        if _ne_cache["at"] >= started:
-            return _ne_cache["users"]
-        if not force and _ne_cache["at"] and time.monotonic() - _ne_cache["at"] < NE_CACHE_SECONDS:
-            return _ne_cache["users"]
-        users = fetch_users()
-        _ne_cache.update(at=time.monotonic(), users=users)
-        return users
+        recent = _ne_cache["at"] and time.monotonic() - _ne_cache["at"] < NE_CACHE_SECONDS
+        if _ne_cache["at"] < started and (force or not recent):
+            users, warning = directory()
+            _ne_cache.update(at=time.monotonic(), users=users, warning=warning)
+        if require_complete and _ne_cache.get("warning"):
+            raise BizError(_ne_cache["warning"])
+        return _ne_cache["users"]
+
 
 def user_record(username, force=False):
-    users = ne_all_users(force=force)
-    if username not in users and not force:
-        users = ne_all_users(force=True)
-    return users.get(username) or {}
+    # Interactive requests read one NE account, independently of the bulk refresh.
+    if not force and time.monotonic() - _ne_cache["at"] < NE_CACHE_SECONDS:
+        cached = _ne_cache["users"].get(username)
+        if cached:
+            return cached
+    return lookup_user(username)
 
 def is_load_balance(u):
     if not u:
@@ -477,7 +518,7 @@ def batch_grant(amount, note, usernames=None):
     if not 0 < amount <= 100000:
         raise BizError("每人发放积分必须在 1–100000 之间")
     if usernames is None:
-        usernames = [n for n, u in ne_all_users(force=True).items() if eligible_user(u)]
+        usernames = [n for n, u in ne_all_users(force=True, require_complete=True).items() if eligible_user(u)]
     with _db_lock, db() as c:
         for n in usernames:
             add_points(c, n, amount, "festival", note or "节日发放", "")
@@ -502,12 +543,13 @@ def user_overview(username, identity=None):
         for i in range(7):
             d = monday + timedelta(days=i)
             week.append({"day": str(d), "weekday": i + 1, "checked": str(d) in done, "is_today": d == today()})
+        gained = c.execute("SELECT COALESCE(SUM(delta),0) FROM ledger WHERE username=? AND delta>0 AND reason!='redeem_refund'", (username,)).fetchone()[0]
         played = bool(c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone())
         ledger = [dict(r) for r in c.execute(
             "SELECT delta,balance_after,reason,note,created_at FROM ledger WHERE username=? ORDER BY id DESC LIMIT 30", (username,))]
     return {"username": username, "eligible": bool(ne_u) and not blocked, "load_balance": blocked,
             "template": (identity or {}).get("template") or ne_u.get("template"), "avatar": avatar_url(ne_u), "expiry_date": ne_u.get("expiry_date"),
-            "points": u["points"], "streak": u["streak"],
+            "points": u["points"], "gained": gained, "streak": u["streak"],
             "checked_today": u["last_checkin"] == str(today()), "week": week, "game_played_today": played,
             "config": config, "tiers": config["tiers"],
             "ledger": ledger}
@@ -614,7 +656,7 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
             if p.path == "/health":
-                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 2})
+                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 3})
             if p.path in ("/", "/admin"):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -723,20 +765,20 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 rows = {r["username"]: dict(r) for r in c.execute("SELECT * FROM users")}
                 agg = {r["username"]: dict(r) for r in c.execute(
-                    "SELECT username,SUM(CASE WHEN delta>0 THEN delta ELSE 0 END) gained,"
+                    "SELECT username,SUM(CASE WHEN delta>0 AND reason!='redeem_refund' THEN delta ELSE 0 END) gained,"
                     "SUM(CASE WHEN reason='redeem' THEN -delta ELSE 0 END) redeemed FROM ledger GROUP BY username")}
             out = []
             for name, u in ne.items():
                 if search and search not in name.lower():
                     continue
                 r = rows.get(name, {})
-                out.append({"username": name, "template": u.get("template"), "expiry_date": u.get("expiry_date"),
+                out.append({"username": name, "temporary": bool(u.get("in_temporary_list")), "template": u.get("template"), "expiry_date": u.get("expiry_date"),
                     "eligible": eligible_user(u), "avatar": avatar_url(u), "load_balance": is_load_balance(u), "points": r.get("points", 0), "streak": r.get("streak", 0),
                     "last_checkin": r.get("last_checkin"),
                     "gained": (agg.get(name) or {}).get("gained") or 0,
                     "redeemed": (agg.get(name) or {}).get("redeemed") or 0})
             out.sort(key=lambda x: -x["points"])
-            return self.send_json({"users": out, "synced_at": ts()})
+            return self.send_json({"users": out, "synced_at": ts(), "warning": _ne_cache.get("warning", "")})
         if path == "/admin/api/ledger":
             name = (q.get("username") or [""])[0]
             with db() as c:
@@ -785,7 +827,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "balance": bal})
         if path == "/admin/api/batch-grant":
             amount, note = int(body["amount"]), body.get("note", "")
-            names = [n for n, u in ne_all_users(force=True).items() if eligible_user(u)]
+            names = [n for n, u in ne_all_users(force=True, require_complete=True).items() if eligible_user(u)]
             if not 0 < amount <= 100000:
                 raise BizError("每人发放积分必须在 1–100000 之间")
             scope = hashlib.sha256(json.dumps(sorted(names)).encode()).hexdigest()

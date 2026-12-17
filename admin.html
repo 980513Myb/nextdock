@@ -946,13 +946,13 @@ async function loadOverview(background=false){const o=overview=await api("/admin
  $("tierRows").innerHTML="";o.config.tiers.forEach(t=>addTier(t.cost,t.days));
  $("grantScopeOpt").textContent=`全部可签到用户（${o.eligible} 人）`;
 }
-let syncing=null,syncedAt="";
+let syncing=null,syncedAt="",syncWarning="";
 function loadUsers(){
  if(syncing)return syncing;
  $("syncUsers").disabled=true;
  syncing=api("/admin/api/users").then(d=>{
   const changed=!syncedAt||JSON.stringify(users)!==JSON.stringify(d.users);
-  users=d.users;syncedAt=d.synced_at||"";
+  users=d.users;syncWarning=d.warning||"";syncedAt=d.synced_at||"";
   if(changed)renderUsers();else updateCount()
  }).catch(e=>{$("userCount").textContent="同步失败，保留上次列表。"+e.message;throw e})
  .finally(()=>{syncing=null;$("syncUsers").disabled=false});
@@ -972,14 +972,14 @@ window.addEventListener("focus",refreshUsers);
 setInterval(refreshUsers,5000);
 function updateCount(){
  const count=$("userList").querySelectorAll(".tbl-row").length;
- $("userCount").textContent=`显示 ${count} 人 · 全站 ${users.length} 人 · 同步于 ${syncedAt}`
+ $("userCount").textContent=`显示 ${count} 人 · 全站 ${users.length} 人 · 同步于 ${syncedAt} ${syncWarning}`
 }
 function renderUsers(){const q=$("searchInput").value.trim().toLowerCase(),sort=$("sortSelect").value;
  let list=users.filter(u=>!q||u.username.toLowerCase().includes(q));
  list.sort((a,b)=>sort==="pts-asc"?a.points-b.points:sort==="streak-desc"?b.streak-a.streak:sort==="earned-desc"?b.gained-a.gained:b.points-a.points);
  const today=new Date().toLocaleDateString("sv-SE");
  $("userList").innerHTML=list.length?list.map(u=>`<div class="tbl-row${u.eligible?"":" grey"}">
-  <div class="who"><div class="avatar">${u.avatar?`<img src="${esc(u.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" onerror="this.remove()">`:esc(u.username.charAt(0).toUpperCase())}</div><div><b>${esc(u.username)}</b>
+  <div class="who"><div class="avatar">${u.avatar?`<img src="${esc(u.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" onerror="this.remove()">`:esc(u.username.charAt(0).toUpperCase())}</div><div><b>${esc(u.username)}</b>${u.temporary?" · 临时":""}
   <span><i class="dot${u.last_checkin===today?"":" off"}"></i>${u.last_checkin===today?"今日已签到":"今日未签到"}</span><span>到期 ${esc(u.expiry_date||"未提供")}</span></div></div>
   <div class="cell"><small>分组</small><span class="tag ${u.eligible?"green":"gray"}">${esc(u.template||"N/A")} · ${u.eligible?"可签到":"均衡负载·灰色"}</span></div>
   <div class="cell pts-cell num"><small>当前积分</small>${fmt(u.points)}</div>
