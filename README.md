@@ -87,7 +87,9 @@ mock 模式用 X-Mock-User 头模拟身份（alice=自备网盘，bob=Vip，caro
 
 在 NE 交互模板保留原群白名单，添加群命令 /checkin（checkin，calendar 为 nd_daily，bound）、/ndpacket（activity signup，标题为 积分红包 {args}）、/ndquiz（activity poll，标题为 影视猜谜 {args}，单选 A/B/C/D，禁止改票）。两项活动均需 admin 发起，bound 参加，持续 86400 秒。不要开启第二个轮询程序。
 
-在 NE 主机用已有读取权限的用户运行以下命令。只为一个明确授权的群启动一个实例。容器无需挂载 NE 目录。保持 nextdock 数据目录私有，只有可信进程可写，文件中的账户和 Telegram 身份摘要仍应作为个人数据保护。
+同一台主机可直接使用原 nextdock 容器。在 Compose 的 environment 增加 `NE_GROUP_ID: "-1000000000000"`（换成指定群 ID），volumes 增加 `- /实际路径/telegram-bindings.db:/ne/telegram-bindings.db:ro`。仅适用于 SQLite DELETE 日志模式。请保留原 /data 和 restart 配置。容器能读取该文件，请仅使用可信镜像。NE 替换数据库文件后需重建挂载。查看「发放」应显示容器直读在线。撤销时移除这两项并重新创建原容器。
+
+另一种方式适用于不想给容器直接读取权限的场景，无需同时启用。在 NE 主机用已有读取权限的用户运行以下命令。只为一个明确授权的群启动一个实例。容器无需挂载 NE 目录。保持 nextdock 数据目录私有，只有可信进程可写，文件中的账户和 Telegram 身份摘要仍应作为个人数据保护。
 
 ```
 python3 ne_bridge.py /path/to/telegram-bindings.db /path/to/nextdock/data -1000000000000

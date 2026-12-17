@@ -4,6 +4,9 @@ import json
 import os
 import secrets
 import time
+from pathlib import Path
+import sqlite3
+import ne_bridge
 from datetime import datetime, timezone, timedelta
 
 CST = timezone(timedelta(hours=8))
@@ -70,7 +73,7 @@ def view(a):
     with a.db() as c:
         items = [dict(r) for r in c.execute("""SELECT p.*,count(w.uid) AS winners,coalesce(sum(w.amount),0) AS paid
           FROM campaigns p LEFT JOIN awards w ON p.code=w.code GROUP BY p.code ORDER BY p.rowid DESC LIMIT 50""")]
-    return dict(items=items, rules=json.loads(a.get_setting('group_rewards', '[0,0,0,0,-1]')),
+    return dict(items=items, direct=bool(os.environ.get("NE_GROUP_ID")), rules=json.loads(a.get_setting('group_rewards', '[0,0,0,0,-1]')),
                 **status, online=abs(time.time()-status.get('at', 0)) < 20)
 
 
@@ -111,6 +114,8 @@ def settle(a, data, users):
                 p = c.execute('SELECT * FROM campaigns WHERE code=? AND stopped=0', (code,)).fetchone()
                 if not p or now >= p['start']+86400:
                     continue
+                if (p['kind'] == 'packet') != (choice is None):
+                    continue
                 if now < p['start']:
                     # Publishing before the scheduled time must not create a queue of early winners.
                     c.execute('UPDATE campaigns SET stopped=1 WHERE code=?', (code,))
@@ -145,11 +150,25 @@ def worker(a):
     last = None
     while True:
         try:
-            with open(os.path.join(a.DATA_DIR, 'ne-events.json')) as f:
-                data = json.load(f)
+            group = os.environ.get("NE_GROUP_ID")
+            if group:
+                if int(group) >= 0:
+                    raise ValueError("Invalid group")
+                path = Path("/ne/telegram-bindings.db")
+                c = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+                try:
+                    c.execute("BEGIN")
+                    if c.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
+                        raise ValueError("Use the external exporter for WAL")
+                    data = ne_bridge.snapshot(c, int(group))
+                finally:
+                    c.close()
+            else:
+                with open(os.path.join(a.DATA_DIR, 'ne-events.json')) as f:
+                    data = json.load(f)
             signature = (data['rows'], data['bindings'], data['rejected'], a.get_setting('group_rewards'),
                          int(time.time())//60)
-            if signature != last:
+            if signature != last or status.get("error"):
                 settle(a, data, a.ne_all_users(force=True, require_complete=True))
                 last = signature
             elif abs(data['at']-time.time()) < 20:

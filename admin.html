@@ -1009,7 +1009,7 @@ function renderUsers(){const q=$("searchInput").value.trim().toLowerCase(),sort=
  document.querySelectorAll("[data-ledger]").forEach(b=>b.onclick=async()=>{ledgerFilterUser=b.dataset.ledger;await loadLedger();location.hash="#ledger"});
 }
 $("searchInput").addEventListener("input",renderUsers);$("sortSelect").addEventListener("change",renderUsers);
-const REASON={packet:["群红包","red"],quiz:["群猜谜","blue"],group_checkin:["群签到","green"],checkin:["签到","green"],streak_bonus:["连签奖励","gold"],game:["小游戏","blue"],redeem:["兑换","blue"],admin_adjust:["管理员调整","gray"],batch_grant:["节日发放","gold"],red_packet:["红包","red"],quiz:["猜题","blue"]};
+const REASON={packet:["群红包","red"],quiz:["群猜谜","blue"],group_checkin:["群签到","green"],checkin:["签到","green"],streak_bonus:["连签奖励","gold"],game:["小游戏","blue"],redeem:["兑换","blue"],admin_adjust:["管理员调整","gray"],batch_grant:["节日发放","gold"],red_packet:["红包","red"],admin:["管理员调整","gray"],festival:["节日发放","gold"],streak3:["连签三天","gold"],streak7:["连签七天","gold"],redeem_refund:["兑换退款","green"]};
 async function loadLedger(){const p=ledgerFilterUser?"/admin/api/ledger?username="+encodeURIComponent(ledgerFilterUser):"/admin/api/ledger";
  const d=await api(p),chip=$("ledgerFilter");
  if(ledgerFilterUser){chip.className="filter-chip show";chip.innerHTML=`只看「${esc(ledgerFilterUser)}」<button type="button" id="clearFilter">×</button>`;
@@ -1030,15 +1030,20 @@ function adjPreview(){const u=findUser(adjUser);if(!u)return;const d=parseInt($(
  $("adjPreview").innerHTML=`<div class="row"><span>当前积分</span><b class="num">${fmt(u.points)} 分</b></div>
  <div class="row"><span>调整后</span><b class="num">${fmt(u.points+d)} 分</b></div>`+(u.points+d<0?'<div class="row" style="color:var(--red)"><span>积分不能扣成负数</span></div>':"");
  $("adjConfirm").disabled=(d===0||u.points+d<0)}
-function openAdjust(n){adjUser=n;const u=findUser(n);$("modalDesc").textContent=`用户「${n}」· ${(u.template||"N/A")+" · "+(u.eligible?"可签到":"均衡负载")} · 当前 ${fmt(u.points)} 分`;
+let adjusting=false,adjustID,expectedPoints;
+function openAdjust(n){if(adjusting)return;adjUser=n;const u=findUser(n);
+ expectedPoints=u.points;adjustID=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");$("modalDesc").textContent=`用户「${n}」· ${(u.template||"N/A")+" · "+(u.eligible?"可签到":"均衡负载")} · 当前 ${fmt(u.points)} 分`;
  $("adjDelta").value=50;$("adjNote").value="";adjPreview();$("overlay").classList.add("show")}
 $("adjDelta").addEventListener("input",adjPreview);
 document.querySelectorAll("[data-adj]").forEach(b=>b.onclick=()=>{$("adjDelta").value=b.dataset.adj;adjPreview()});
 $("adjCancel").onclick=()=>$("overlay").classList.remove("show");
 $("overlay").addEventListener("click",function(e){if(e.target===this)this.classList.remove("show")});
-$("adjConfirm").onclick=async()=>{try{const d=parseInt($("adjDelta").value,10)||0;
- const r=await api("/admin/api/adjust","POST",{username:adjUser,delta:d,note:$("adjNote").value.trim()||"管理员调整"});
- $("overlay").classList.remove("show");toast(`已调整 <b>${esc(adjUser)}</b>，当前 <b>${fmt(r.balance)} 分</b>`);await init()}catch(e){toast(esc(e.message))}};
+$("adjConfirm").onclick=async()=>{if(adjusting)return;
+ const d=Number($("adjDelta").value);
+ if(!Number.isSafeInteger(d)||!d)return toast("请输入非零整数");
+ adjusting=true;$("adjConfirm").disabled=true;try{
+ const r=await api("/admin/api/adjust","POST",{username:adjUser,delta:d,request:adjustID,expected:expectedPoints,note:$("adjNote").value.trim()||"管理员调整"});
+ $("overlay").classList.remove("show");toast(`已调整 <b>${esc(adjUser)}</b>，当前 <b>${fmt(r.balance)} 分</b>`);await init()}catch(e){toast(esc(e.message))}finally{adjusting=false;adjPreview()}};
 function grantPreview(){const per=parseInt($("grantPts").value,10)||0,note=$("grantNote").value.trim();
  $("grantPreview").innerHTML=`<div class="row"><span>发放范围</span><b>全部可签到用户 · ${eligibleCount} 人</b></div>
  <div class="row"><span>每人</span><b class="num">+${fmt(per)} 分</b></div>
@@ -1073,10 +1078,10 @@ async function loadGroup(reset=false){
  try{
   const d=await api("/admin/api/group");
   if(reset){groupKeys.forEach((k,i)=>$("g_"+k).value=d.rules[i]);$("choiceBase").value=d.rules[4]}
-  $("bridge").textContent=d.online?"同步在线 · 绑定匹配 "+d.matched+"/"+d.bindings+" · 跳过 "+d.skipped+" · 待核对投票 "+d.pending:"群记录未同步，暂停发布。请检查只读同步程序。";
+  $("bridge").textContent=d.online?(d.direct?"容器直读在线":"同步在线")+" · 绑定匹配 "+d.matched+"/"+d.bindings+" · 跳过 "+d.skipped+" · 待核对投票 "+d.pending:"群记录未同步，暂停发布。请检查只读同步程序。";
   $("commands").innerHTML=d.items.map(p=>{
     const diff=Date.now()/1000-p.start, state=p.stopped?"已停止":diff<0?"等待开启":diff>=86400?"已到期":p.slots&&p.winners>=p.slots?"已发完":"可发布";
-    return '<div class="preview"><b>'+state+' · '+new Date(p.start*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+'</b><p>'+p.winners+' 人 · 已发 '+p.paid+' 分</p>'+
+    return '<div class="preview"><b>'+state+' · '+new Date(p.start*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+'</b><p>'+esc(p.kind==="packet"?"红包":"猜谜")+" · "+p.winners+' 人 · 已发 '+p.paid+' 分</p>'+
      (state==="可发布"&&d.online&&(p.kind!=="quiz"||d.rules[4]>=0)?'<input readonly style="width:100%" onclick="this.select()" value="'+esc(p.command)+'"><button class="btn ghost" data-copy="'+esc(p.command)+'">复制命令</button>':esc(p.code))+
      (!p.stopped&&diff<86400?'<button class="btn ghost" data-stop="'+esc(p.code)+'">停止</button>':'')+'</div>'
   }).join("");

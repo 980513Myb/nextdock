@@ -573,8 +573,19 @@ def batch_grant(amount, note, usernames=None, request=None):
         c.commit()
     return len(usernames), amount * len(usernames)
 
-def adjust_points(username, delta, note):
+def adjust_points(username, delta, note, request=None, expected=None):
+    if type(delta) is not int or not delta:
+        raise BizError("调整值必须是非零整数")
+    if not user_record(username, force=True):
+        raise BizError("NE 账号不存在，请刷新用户列表")
     with _db_lock, db() as c:
+        if request and not c.execute("INSERT OR IGNORE INTO grants VALUES(?)", (request,)).rowcount:
+            raise BizError("该笔调整已完成，请查看流水")
+        current = ensure_user(c, username)["points"]
+        if expected is not None and current != expected:
+            raise BizError("余额已变化，请刷新后重新调整")
+        if current + delta < 0:
+            raise BizError("积分不足")
         bal = add_points(c, username, delta, "admin", note or "管理员调整", "")
         c.commit()
     return bal
@@ -704,7 +715,7 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
             if p.path == "/health":
-                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 5})
+                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 6})
             if p.path in ("/", "/admin"):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -876,14 +887,19 @@ class Handler(BaseHTTPRequestHandler):
             save_web_config(body)
             return self.send_json({"ok": True, **masked_config()})
         if path == "/admin/api/adjust":
-            bal = adjust_points(body["username"], int(body["delta"]), body.get("note", ""))
+            request = body.get("request")
+            if not re.fullmatch("[0-9a-f]{32}", str(request)) or type(body.get("expected")) is not int:
+                raise BizError("请刷新用户列表再调整")
+            bal = adjust_points(body["username"], body["delta"], body.get("note", ""), request, body["expected"])
             return self.send_json({"ok": True, "balance": bal})
         if path == "/admin/api/batch-grant":
-            amount, note = int(body["amount"]), body.get("note", "")
+            amount, note = body["amount"], body.get("note", "")
+            if type(amount) is not int:
+                raise BizError("每人发放积分必须为整数")
             names = [n for n, u in ne_all_users(force=True, require_complete=True).items() if eligible_user(u)]
             if not 0 < amount <= 100000:
                 raise BizError("每人发放积分必须在 1–100000 之间")
-            scope = hashlib.sha256(json.dumps(sorted(names)).encode()).hexdigest()
+            scope = hashlib.sha256(json.dumps([sorted(names), amount, note]).encode()).hexdigest()
             if body.get("scope", scope) != scope:
                 raise BizError("NE 用户范围已变化，请重新确认发放")
             if body.get("preview"):

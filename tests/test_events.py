@@ -85,6 +85,22 @@ class Group(TestCase):
             app.batch_grant(9,'test',['1','2'],'once')
         self.assertEqual(len(app.export_backup()['data']['ledger']),2)
 
+    def test_direct(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"telegram-bindings.db"
+            target = sqlite3.connect(path)
+            self.c.commit()
+            self.c.backup(target)
+            target.close()
+            with patch.dict(app.os.environ, NE_GROUP_ID="-1"), patch.object(events, "Path",return_value=path), \
+                    patch.object(app, "ne_all_users", return_value=self.users), \
+                    patch.object(events.time, "sleep", side_effect=StopIteration):
+                with self.assertRaises(StopIteration):
+                    events.worker(app)
+                state = events.view(app)
+                self.assertTrue(state["online"] and state["direct"])
+                self.assertEqual(state["matched"], 8)
+
     def test_early(self):
         self.create('packet',3)
         with app.db() as c:

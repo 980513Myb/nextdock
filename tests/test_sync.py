@@ -42,6 +42,16 @@ class SyncTest(unittest.TestCase):
         del app.MOCK_USERS['new']
         self.assertNotIn('new', self.listing())
 
+    def test_adjustment(self):
+        app.adjust_points("alice", 8, "one", "id", 0)
+        for args in [(8,"one","id",0), (9,"old","id2",0), (-9,"over","id3",8)]:
+            with self.assertRaises(app.BizError):
+                app.adjust_points("alice", *args)
+        self.assertEqual(app.user_overview("alice")["points"], 8)
+        self.assertEqual(app.adjust_points("alice", -8, "ok", "id3", 8), 0)
+        with self.assertRaises(app.BizError):
+            app.adjust_points("removed", 10, "no")
+
     def test_temporary(self):
         app.MOCK_USERS["tmp"] = dict(app.MOCK_USERS["alice"], username="tmp", in_temporary_list=True)
         self.assertNotIn("tmp", app.fetch_users())
