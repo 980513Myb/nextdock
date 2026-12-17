@@ -638,14 +638,14 @@
 
     <section class="card">
       <div class="card-head">
-        <div><h2>群红包</h2><p class="desc">由 NE 机器人 Bot 发到 Telegram 群；接入前这里仅预览随机分配</p></div>
-        <span class="tag red">NE 机器人待接入</span>
+        <div><h2>群红包</h2><p class="desc">生成命令后，由管理员在指定群内发送。报名到账后取消不退回名额。</p></div>
+        <span class="tag red">原 NE Bot</span>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
         <div class="field"><label for="packetTotal">总积分</label>
           <input type="number" id="packetTotal" value="500" min="1" step="1"></div>
         <div class="field"><label for="packetCount">红包个数</label>
-          <input type="number" id="packetCount" value="10" min="1" max="44" step="1"></div>
+          <input type="number" id="packetCount" value="10" min="1" max="10000" step="1"></div>
       </div>
       <div class="field">
         <label for="packetNote">红包说明</label>
@@ -654,17 +654,32 @@
       <div class="preview red" id="packetPreview"></div>
       <div style="display:flex;gap:9px">
         <button class="btn ghost" id="packetShuffle" style="flex:1;padding:12px;min-height:50px;border-radius:13px">重新随机预览</button>
-        <button class="btn red" id="packetBtn" disabled title="NE 机器人接入后启用" style="flex:1.4;padding:12px;min-height:50px;border-radius:13px">发到群里（待接入）</button>
+        <button class="btn red" id="packetBtn"  style="flex:1.4;padding:12px;min-height:50px;border-radius:13px">生成红包命令</button>
       </div>
     </section>
   </div>
 
   <section class="card stack">
     <div class="card-head">
-      <div><h2>每日猜题</h2><p class="desc">NE 机器人群活动，积分记入容器</p></div>
+      <div><h2>影视猜谜</h2><p class="desc">NE 机器人群活动，积分记入容器</p></div>
       <span class="tag blue">NE 机器人</span>
     </div>
-    <p class="quiz-q">群猜谜由 NE 机器人 Bot 发起，答对积分记入本容器账本；接入前不在后台直接发题。</p>
+    <div class="field"><label>答对奖励</label><input id="qa" type="number" value="5"></div>
+    <div class="field"><label>获奖人数（0 为全部）</label><input id="qn" type="number" value="0"></div>
+    <button class="btn blue" id="newQuiz">生成猜谜命令</button>
+  </section>
+  <section class="card stack">
+    <h2>群活动记录</h2>
+    <div class="field"><label>红包和猜谜开启时间（北京时间，留空立即）</label><input id="whenGroup" type="datetime-local"></div>
+    <p class="desc">开启后复制命令发到群，24 小时内有效。不会自动发群。人数限制按实际获奖人数计算。</p>
+    <p id="bridge" class="desc"></p><div id="commands" class="stack"></div>
+  </section>
+  <section class="card stack">
+    <h2>群签到 · /checkin</h2>
+    <p class="desc">独立于网页签到。全零停发。开启会处理今天已有的群签到，同批按记录行号排序。</p>
+    <div id="bonusFields"></div>
+    <div class="field"><label>NE 投票存储格式（先验证 A 的值）</label><select id="choiceBase"><option value="-1">暂停猜谜发奖</option><option value="0">A = 0</option><option value="1">A = 1</option></select></div>
+    <button class="btn" id="groupSave">保存群规则</button>
   </section>
   </div>
 
@@ -914,7 +929,7 @@ async function boot(){
  }catch(e){}
  try{await init()}catch(e){toast(esc(e.message))}
 }
-async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig()]);grantPreview();packetPreview()}
+async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig()]);grantPreview();packetPreview();loadGroup(true)}
 $("loginBtn").onclick=async()=>{try{await api("/admin/api/login","POST",{username:$("loginUser").value,password:$("loginPw").value});await init()}catch(e){$("loginErr").textContent=e.message}};
 $("loginPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
 $("setupBtn").onclick=async()=>{try{await api("/admin/api/setup","POST",{ne_base:$("sNe").value,ne_api_key:$("sNeKey").value,public_base:$("sPub").value,admin_user:$("sUser").value,admin_password:$("sPw").value});await init()}catch(e){$("setupErr").textContent=e.message}};
@@ -994,7 +1009,7 @@ function renderUsers(){const q=$("searchInput").value.trim().toLowerCase(),sort=
  document.querySelectorAll("[data-ledger]").forEach(b=>b.onclick=async()=>{ledgerFilterUser=b.dataset.ledger;await loadLedger();location.hash="#ledger"});
 }
 $("searchInput").addEventListener("input",renderUsers);$("sortSelect").addEventListener("change",renderUsers);
-const REASON={checkin:["签到","green"],streak_bonus:["连签奖励","gold"],game:["小游戏","blue"],redeem:["兑换","blue"],admin_adjust:["管理员调整","gray"],batch_grant:["节日发放","gold"],red_packet:["红包","red"],quiz:["猜题","blue"]};
+const REASON={packet:["群红包","red"],quiz:["群猜谜","blue"],group_checkin:["群签到","green"],checkin:["签到","green"],streak_bonus:["连签奖励","gold"],game:["小游戏","blue"],redeem:["兑换","blue"],admin_adjust:["管理员调整","gray"],batch_grant:["节日发放","gold"],red_packet:["红包","red"],quiz:["猜题","blue"]};
 async function loadLedger(){const p=ledgerFilterUser?"/admin/api/ledger?username="+encodeURIComponent(ledgerFilterUser):"/admin/api/ledger";
  const d=await api(p),chip=$("ledgerFilter");
  if(ledgerFilterUser){chip.className="filter-chip show";chip.innerHTML=`只看「${esc(ledgerFilterUser)}」<button type="button" id="clearFilter">×</button>`;
@@ -1040,16 +1055,45 @@ $("grantBtn").onclick=async()=>{
  try{
   const p=await api("/admin/api/batch-grant","POST",{amount,note,preview:true});
   if(!p.count||!confirm(`确认给 ${p.count} 位可签到用户每人发 ${amount} 分，共 ${p.total} 分？`))return;
-  const r=await api("/admin/api/batch-grant","POST",{amount,note,scope:p.scope});
+  const r=await api("/admin/api/batch-grant","POST",{amount,note,scope:p.scope,request:p.request});
   toast(`已发放：${r.count} 人，共 ${fmt(r.total)} 分`);await init()
  }catch(e){toast(esc(e.message))}finally{granting=false;grantPreview()}
 };
 function packetPreview(){const total=parseInt($("packetTotal").value,10)||0,count=Math.max(1,parseInt($("packetCount").value,10)||1);
+ if(total<count||count>10000||count<1||total>100000){$("packetPreview").textContent="总分应在份数到 100000 之间，最多 10000 份";return}
+ if(count>50){$("packetPreview").textContent=total+" 分，共 "+count+" 份";return}
  let left=total,parts=[];for(let i=0;i<count;i++){const v=i===count-1?left:Math.max(1,Math.floor(Math.random()*Math.max(2,left-(count-i-1))*0.7));parts.push(v);left-=v}
  $("packetPreview").innerHTML=`<div class="row"><span>随机预览</span><b>${parts.map(fmt).join(" / ")} 分</b></div>
- <div class="row"><span>说明</span><span>NE 机器人接入后由 Bot 发到群里并记账</span></div>`}
+ <div class="row"><span>说明</span><span>领取时实际分配，每份至少 1 分</span></div>`}
 ["packetTotal","packetCount","packetNote"].forEach(id=>$(id).addEventListener("input",packetPreview));
 $("packetShuffle").onclick=packetPreview;
+const groupKeys=["daily","first","second","third"];
+$("bonusFields").innerHTML=groupKeys.map((k,i)=>'<div class="field"><label>'+["基础分","第一名额外","第二名额外","第三名额外"][i]+'</label><input type="number" min="0" id="g_'+k+'"></div>').join("");
+async function loadGroup(reset=false){
+ try{
+  const d=await api("/admin/api/group");
+  if(reset){groupKeys.forEach((k,i)=>$("g_"+k).value=d.rules[i]);$("choiceBase").value=d.rules[4]}
+  $("bridge").textContent=d.online?"同步在线 · 绑定匹配 "+d.matched+"/"+d.bindings+" · 跳过 "+d.skipped+" · 待核对投票 "+d.pending:"群记录未同步，暂停发布。请检查只读同步程序。";
+  $("commands").innerHTML=d.items.map(p=>{
+    const diff=Date.now()/1000-p.start, state=p.stopped?"已停止":diff<0?"等待开启":diff>=86400?"已到期":p.slots&&p.winners>=p.slots?"已发完":"可发布";
+    return '<div class="preview"><b>'+state+' · '+new Date(p.start*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+'</b><p>'+p.winners+' 人 · 已发 '+p.paid+' 分</p>'+
+     (state==="可发布"&&d.online&&(p.kind!=="quiz"||d.rules[4]>=0)?'<input readonly style="width:100%" onclick="this.select()" value="'+esc(p.command)+'"><button class="btn ghost" data-copy="'+esc(p.command)+'">复制命令</button>':esc(p.code))+
+     (!p.stopped&&diff<86400?'<button class="btn ghost" data-stop="'+esc(p.code)+'">停止</button>':'')+'</div>'
+  }).join("");
+ }catch(e){$("bridge").textContent=e.message}
+}
+async function groupPost(b){
+ try{await api("/admin/api/group","POST",b);await loadGroup();toast("已保存")}catch(e){toast(esc(e.message))}
+}
+$("commands").onclick=async e=>{
+ const d=e.target.dataset;
+ if(d.copy){try{await navigator.clipboard.writeText(d.copy);toast("已复制")}catch{toast("请点选命令手动复制")}}
+ if(d.stop&&confirm("停止该活动的积分发放？"))groupPost({kind:"stop",code:d.stop})
+};
+$("packetBtn").onclick=()=>groupPost({kind:"packet",amount:+$("packetTotal").value,slots:+$("packetCount").value,note:$("packetNote").value,start:$("whenGroup").value});
+$("newQuiz").onclick=()=>groupPost({kind:"quiz",amount:+$("qa").value,slots:+$("qn").value,start:$("whenGroup").value});
+$("groupSave").onclick=()=>groupPost({kind:"rules",base:+$("choiceBase").value,...Object.fromEntries(groupKeys.map(k=>[k,+$("g_"+k).value]))});
+setInterval(()=>{if(!document.hidden&&$("grant").offsetWidth&&!$("commands").contains(document.activeElement))loadGroup()},5000);
 function addTier(cost,days){const d=document.createElement("div");d.className="tier-row";d.style.cssText="display:flex;gap:8px;align-items:center;margin:6px 0";
  d.innerHTML=`<input type="number" class="tcost" placeholder="积分" value="${cost||""}" style="flex:1;min-width:0"> 分 =
  <input type="number" class="tdays" placeholder="天数" value="${days||""}" style="flex:1;min-width:0"> 天

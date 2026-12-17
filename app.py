@@ -2,6 +2,7 @@
 """帧界积分容器：NextEmby 积分账本（页面签到/兑换/管理后台）。
 仅用 Python 标准库。积分真值只在本容器 SQLite，NE 页面只做前台。
 """
+import sys, events
 import csv, hashlib, hmac, io, json, os, random, re, secrets, sqlite3, threading, time
 import urllib.request, urllib.error
 from contextlib import contextmanager
@@ -13,7 +14,8 @@ try:
     from zoneinfo import ZoneInfo
     TZ = ZoneInfo("Asia/Shanghai")
 except Exception:
-    TZ = None
+    from datetime import timezone
+    TZ = timezone(timedelta(hours=8))
 
 # ---------------- 配置（全部走环境变量，不写死任何密钥） ----------------
 PORT = int(os.environ.get("PORT", "8787"))
@@ -71,7 +73,7 @@ CREATE TABLE IF NOT EXISTS game_plays(
 """
 def init_db():
     with _db_lock, db() as c:
-        c.executescript(SCHEMA)
+        c.executescript(SCHEMA + events.SCHEMA)
 
 def get_setting(k, default=""):
     with db() as c:
@@ -514,7 +516,7 @@ def _redeem(username, cost):
 
 QUIZ = [("一只船在海上漂流，船长和老虎同行","少年派的奇幻漂流",["少年派的奇幻漂流","泰坦尼克号","荒岛余生","加勒比海盗"]),
 ("梦境里盗取秘密，陀螺分不清现实","盗梦空间",["星际穿越","盗梦空间","黑客帝国","源代码"]),
-("小男孩在游乐园变成鬼魂后长大","寻梦环游记",["寻梦环游记","飞屋环游记","玩具总动员","怪兽电力公司"]),
+("爱弹吉他的男孩误入亡灵世界寻找家人","寻梦环游记",["寻梦环游记","飞屋环游记","玩具总动员","怪兽电力公司"]),
 ("机器人清扫地球并爱上探测机器人","机器人总动员",["机器人总动员","超能陆战队","疯狂动物城","头脑特工队"]),
 ("魔法学校、伤疤男孩与黑魔王","哈利波特",["指环王","纳尼亚传奇","哈利波特","霍比特人"]),
 ("外星人骑自行车飞过月亮","E.T.",["E.T.","阿凡达","侏罗纪公园","星球大战"]),
@@ -557,14 +559,16 @@ def do_game(username, kind, answer=None, qid=None, token=None):
         c.commit()
     return {"kind": kind, "points": pts, "balance": bal, "note": note}
 
-def batch_grant(amount, note, usernames=None):
+def batch_grant(amount, note, usernames=None, request=None):
     """节日批量发放：默认全部可签到用户（按 NE 分组/线路判定）。"""
     if not 0 < amount <= 100000:
         raise BizError("每人发放积分必须在 1–100000 之间")
     if usernames is None:
         usernames = [n for n, u in ne_all_users(force=True, require_complete=True).items() if eligible_user(u)]
     with _db_lock, db() as c:
-        for n in usernames:
+        if request and not c.execute("INSERT OR IGNORE INTO grants VALUES(?)", (request,)).rowcount:
+            raise BizError("该批积分已经发放，请查看流水")
+        for n in dict.fromkeys(usernames):
             add_points(c, n, amount, "festival", note or "节日发放", "")
         c.commit()
     return len(usernames), amount * len(usernames)
@@ -598,7 +602,7 @@ def user_overview(username, identity=None):
             "config": config, "tiers": config["tiers"],
             "ledger": ledger}
 
-BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays"]
+BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays","campaigns","awards","grants"]
 BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_user_base","cfg_public_base","cfg_admin_user"}
 def export_backup():
     with db() as c:
@@ -700,7 +704,7 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
             if p.path == "/health":
-                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 4})
+                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 5})
             if p.path in ("/", "/admin"):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -775,6 +779,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 管理后台 API ----
     def admin_get(self, path, q):
+        if path == "/admin/api/group":
+            return self.send_json(events.view(sys.modules[__name__]))
         if path == "/admin/api/config":
             return self.send_json(masked_config())
         if path == "/admin/api/overview":
@@ -858,6 +864,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def admin_post(self, path, body):
+        if path == "/admin/api/group":
+            events.submit(sys.modules[__name__], body)
+            return self.send_json({"ok": True})
         if path == "/admin/api/backup/import":
             payload = body.get("backup") if isinstance(body, dict) and "backup" in body else body
             return self.send_json({"ok": True, "counts": import_backup(payload)})
@@ -878,8 +887,11 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("scope", scope) != scope:
                 raise BizError("NE 用户范围已变化，请重新确认发放")
             if body.get("preview"):
-                return self.send_json({"preview": True, "scope": scope, "count": len(names), "total": amount * len(names)})
-            n, total = batch_grant(amount, note, names)
+                return self.send_json({"preview": True, "request": secrets.token_hex(16), "scope": scope, "count": len(names), "total": amount * len(names)})
+            request = body.get("request")
+            if not re.fullmatch("[0-9a-f]{32}", str(request)) or not body.get("scope"):
+                raise BizError("请刷新后重新预览发放范围")
+            n, total = batch_grant(amount, note, names, request)
             return self.send_json({"ok": True, "count": n, "total": total})
         if path == "/admin/api/settings":
             pending = {}
@@ -915,6 +927,7 @@ def load_admin_html():
 
 def main():
     init_db(); load_admin_html()
+    threading.Thread(target=events.worker, args=(sys.modules[__name__],), daemon=True).start()
     print(f"nextdock 积分容器启动 :{PORT} mock={NE_MOCK}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
