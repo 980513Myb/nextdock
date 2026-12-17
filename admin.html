@@ -91,12 +91,14 @@ section{scroll-margin-top:16px}
 <input id="lu" placeholder="管理员账号"><input id="lp" type="password" placeholder="密码">
 <button style="width:100%" onclick="login()">登录</button><p id="le" style="color:#c0392b"></p>
 <div id="setup" class="hide"><h3>首次配置</h3>
-<input id="s_ne" placeholder="NE 地址 https://fb.framebase.top"><input id="s_key" type="password" placeholder="NE 智能体密钥">
+<p style="color:#68778a">都在容器页面设置，存容器 data。NE 地址填内网直连（如 http://192.168.1.10:9999，容器和 NE 都在内网可直连）；容器外网地址是给 NE 页面（用户浏览器）连容器用的，如 https://fb.framebase.top/points。</p>
+<input id="s_ne" placeholder="NE 内网地址 http://192.168.1.10:9999"><input id="s_key" type="password" placeholder="NE 智能体密钥">
+<input id="s_pub" placeholder="容器外网地址 https://fb.framebase.top/points">
 <input id="s_user" placeholder="管理员账号" value="admin"><input id="s_pw" type="password" placeholder="设置管理员密码（至少6位）">
 <button style="width:100%" onclick="setup()">保存并进入后台</button></div></div>
 <div id="app" class="hide">
 <aside class="side"><div class="logo"><span class="lic">分</span><span>帧界积分<small>Points Admin</small></span><span class="avatar">M</span></div>
-<nav class="nav" id="nav"><a href="#overview" class="on"><i>▦</i>概览</a><a href="#users"><i>👤</i>用户</a><a href="#grant"><i>🎁</i>发放</a><a href="#redeem"><i>⇄</i>兑换</a><a href="#ledger"><i>☰</i>流水</a><a href="#rules"><i>🛡</i>规则</a><a href="#config"><i>⚙</i>配置</a></nav>
+<nav class="nav" id="nav"><a href="#overview" class="on"><i>▦</i>概览</a><a href="#users"><i>👤</i>用户</a><a href="#grant"><i>🎁</i>发放</a><a href="#redeem"><i>⇄</i>兑换</a><a href="#ledger"><i>☰</i>流水</a><a href="#rules"><i>🛡</i>规则</a><a href="#config"><i>⚙</i>设置</a></nav>
 <div class="who">master<br>积分管理员 · 独立登录</div></aside>
 <main class="main"><h1 class="pt">积分管理后台</h1><p class="ps">签到 · 小游戏 · 兑换时长 — 仅「非均衡负载」用户参加</p><p class="run"><span></span>容器运行中</p>
 <section id="overview"><div class="cards" id="kpis"></div>
@@ -125,9 +127,11 @@ section{scroll-margin-top:16px}
 <h2 style="margin-top:22px">规则与资格</h2>
 <p>每日签到 +10，连续 3 天奖 +10，连续 7 天奖 +20（不叠加）。兑换 100分=7天 / 300=30天 / 1800=180天 / 3600=360天，到期日叠加延长。积分永久有效。仅非均衡负载用户可签到/玩游戏/兑换，均衡负载用户页面灰色无法点击；积分存容器，NE 页面同步显示。</p>
 <div class="cards" id="groups"></div></section>
-<section class="sec" id="config"><h2>容器配置（网页填写，存容器 data）</h2>
-<div class="row"><label style="flex:1 1 100%">NE 地址 <input id="cfg_ne_base" placeholder="https://fb.framebase.top" style="width:100%"></label>
+<section class="sec" id="config"><h2>设置（都在容器页面填写，存容器 data）</h2>
+<p style="color:#68778a">说明：NE 地址填<b>内网地址</b>即可，容器和 NE 都在内网时直连内网，不走外网；智能体密钥在 NE 后台生成，只存容器、不进 NE 页面；<b>容器外网地址</b>是给 NE 页面用的——用户浏览器在外网，积分卡片靠这个地址连容器读/改积分（如 https://fb.framebase.top/points，需反代到容器 8787）。</p>
+<div class="row"><label style="flex:1 1 100%">NE 内网地址（容器直连 NE） <input id="cfg_ne_base" placeholder="http://192.168.1.10:9999" style="width:100%"></label>
 <label style="flex:1 1 100%">NE 智能体密钥 <input id="cfg_ne_key" type="password" placeholder="留空不修改" style="width:100%"></label>
+<label style="flex:1 1 100%">容器外网地址（给 NE 页面用） <input id="cfg_public_base" placeholder="https://fb.framebase.top/points" style="width:100%"></label>
 <label>管理员账号 <input id="cfg_admin_user"></label>
 <label>新管理员密码 <input id="cfg_admin_pw" type="password" placeholder="留空不修改"></label></div>
 <div class="row" style="margin-top:10px"><button onclick="saveWebConfig()">保存配置</button><span id="webcfgmsg" style="color:#12805c"></span></div>
@@ -193,9 +197,9 @@ async function saveConfig(){const tiers=[...document.querySelectorAll("#tierrows
  streak7_bonus:+$("cfg_s7").value,redeem_tiers:tiers});
  $("cfgmsg").textContent="已保存，立即生效"}
 document.querySelectorAll("#nav a").forEach(a=>a.onclick=()=>{document.querySelectorAll("#nav a").forEach(x=>x.classList.remove("on"));a.classList.add("on")});
-async function setup(){try{await api("/admin/api/setup","POST",{ne_base:$("s_ne").value,ne_api_key:$("s_key").value,admin_user:$("s_user").value,admin_password:$("s_pw").value});init()}catch(e){$("le").textContent=e.message}}
-async function loadWebConfig(){try{const c=await api("/admin/api/config");$("cfg_ne_base").value=c.ne_base||"";$("cfg_admin_user").value=c.admin_user||"";$("cfg_ne_key").placeholder=c.has_ne_api_key?"已保存，留空不修改":"未填写"}catch(e){}}
-async function saveWebConfig(){await api("/admin/api/config","POST",{ne_base:$("cfg_ne_base").value,ne_api_key:$("cfg_ne_key").value,admin_user:$("cfg_admin_user").value,admin_password:$("cfg_admin_pw").value});$("cfg_ne_key").value="";$("cfg_admin_pw").value="";$("webcfgmsg").textContent="已保存到容器";loadWebConfig()}
+async function setup(){try{await api("/admin/api/setup","POST",{ne_base:$("s_ne").value,ne_api_key:$("s_key").value,public_base:$("s_pub").value,admin_user:$("s_user").value,admin_password:$("s_pw").value});init()}catch(e){$("le").textContent=e.message}}
+async function loadWebConfig(){try{const c=await api("/admin/api/config");$("cfg_ne_base").value=c.ne_base||"";$("cfg_public_base").value=c.public_base||"";$("cfg_admin_user").value=c.admin_user||"";$("cfg_ne_key").placeholder=c.has_ne_api_key?"已保存，留空不修改":"未填写"}catch(e){}}
+async function saveWebConfig(){await api("/admin/api/config","POST",{ne_base:$("cfg_ne_base").value,ne_api_key:$("cfg_ne_key").value,public_base:$("cfg_public_base").value,admin_user:$("cfg_admin_user").value,admin_password:$("cfg_admin_pw").value});$("cfg_ne_key").value="";$("cfg_admin_pw").value="";$("webcfgmsg").textContent="已保存到容器";loadWebConfig()}
 async function importBackup(inp){const f=inp.files[0];if(!f)return;
  if(!confirm("导入将覆盖现有积分数据，确定？")){inp.value="";return}
  try{const backup=JSON.parse(await f.text());const d=await api("/admin/api/backup/import","POST",{backup});

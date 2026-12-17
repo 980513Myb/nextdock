@@ -78,6 +78,7 @@ def set_setting(k, v):
 # ---- 网页配置（存 data/points.db settings，环境变量仅作首次兜底） ----
 def cfg_ne_base(): return (get_setting("cfg_ne_base") or NE_BASE).rstrip("/")
 def cfg_ne_key(): return get_setting("cfg_ne_api_key") or NE_API_KEY
+def cfg_public_base(): return get_setting("cfg_public_base").rstrip("/")  # 容器外网地址，给 NE 页面用
 def cfg_admin_user(): return get_setting("cfg_admin_user") or ADMIN_USER
 def _hash_pw(pw, salt=None):
     salt = salt or secrets.token_hex(16)
@@ -103,6 +104,10 @@ def save_web_config(body, first=False):
         if v and not v.startswith(("http://","https://")): raise BizError("NE 地址需以 http:// 或 https:// 开头")
         if v: set_setting("cfg_ne_base", v)
     if body.get("ne_api_key"): set_setting("cfg_ne_api_key", str(body["ne_api_key"]).strip())
+    if body.get("public_base") is not None:
+        v = str(body["public_base"]).strip().rstrip("/")
+        if v and not v.startswith(("http://","https://")): raise BizError("容器外网地址需以 http:// 或 https:// 开头")
+        set_setting("cfg_public_base", v)
     if body.get("admin_user"): set_setting("cfg_admin_user", str(body["admin_user"]).strip())
     if body.get("admin_password"):
         if len(str(body["admin_password"])) < 6: raise BizError("管理员密码至少 6 位")
@@ -110,7 +115,8 @@ def save_web_config(body, first=False):
     cfg_admin_secret(); _ne_cache["at"] = 0
 def masked_config():
     return {"configured": admin_configured(), "ne_base": cfg_ne_base(),
-            "has_ne_api_key": bool(cfg_ne_key()), "admin_user": cfg_admin_user()}
+            "has_ne_api_key": bool(cfg_ne_key()), "admin_user": cfg_admin_user(),
+            "public_base": cfg_public_base()}
 
 # 可配置规则（后台设置页改，存 settings 表，立即生效）
 CONFIG_DEFAULTS = {"checkin_points": 10, "streak3_bonus": 10, "streak7_bonus": 20}

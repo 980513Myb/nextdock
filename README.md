@@ -79,6 +79,6 @@ mock 模式用 X-Mock-User 头模拟身份（alice=自备网盘，bob=Vip，caro
 ## 2026-12-17 更新
 - 积分存容器 SQLite，NE 页面调 `/points/me|checkin|game|game/question|redeem` 同步；兑换扣容器积分，NE 延到期失败自动退回。
 - 资格：仅非均衡负载用户可签到/游戏/兑换，均衡负载（load_balance/负载均衡）页面灰色无法点击。
-- 配置网页填：首次打开 `http://NAS:8787` 填 NE 地址/智能体密钥/管理员账号密码，存 data 目录；之后后台「配置」页修改。密钥不进镜像/页面。
+- 都在容器页面设置：首次打开 `http://NAS:8787` 填 NE 内网地址/智能体密钥/容器外网地址/管理员账号密码，存 data 目录；之后后台「设置」页修改。NE 地址填内网直连（容器与 NE 同内网）；容器外网地址给 NE 页面用（用户浏览器连容器，如 https://fb.framebase.top/points 反代到 8787）。密钥不进镜像/NE 页面。
 - Docker Hub 多架构：GitHub Actions 推 `mouyanbin/nextdock:latest`（linux/amd64+arm64），需仓库 Secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`。
 - NE 片段：`ne-points-container.html`，把 `__POINTS_BASE__` 改容器可达地址后内联进 NE 用户中心。
