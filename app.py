@@ -4,6 +4,7 @@
 """
 import csv, hashlib, hmac, io, json, os, random, re, secrets, sqlite3, threading, time
 import urllib.request, urllib.error
+from contextlib import contextmanager
 from datetime import datetime, timedelta, date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -38,12 +39,17 @@ def ts():
 
 # ---------------- 数据库 ----------------
 _db_lock = threading.Lock()
+@contextmanager
 def db():
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     c = sqlite3.connect(DB_PATH, timeout=30)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    return c
+    try:
+        with c:
+            c.row_factory = sqlite3.Row
+            c.execute("PRAGMA journal_mode=WAL")
+            yield c
+    finally:
+        c.close()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -77,6 +83,8 @@ def set_setting(k, v):
 
 # ---- 网页配置（存 data/points.db settings，环境变量仅作首次兜底） ----
 def cfg_ne_base(): return (get_setting("cfg_ne_base") or NE_BASE).rstrip("/")
+def cfg_user_base():
+    return (get_setting("cfg_user_base") or os.environ.get("NE_USER_BASE", "") or cfg_ne_base()).rstrip("/")
 def cfg_ne_key(): return get_setting("cfg_ne_api_key") or NE_API_KEY
 def cfg_public_base(): return get_setting("cfg_public_base").rstrip("/")  # 容器外网地址，给 NE 页面用
 def cfg_admin_user(): return get_setting("cfg_admin_user") or ADMIN_USER
@@ -99,6 +107,13 @@ def cfg_admin_secret():
         set_setting("cfg_admin_secret", v)
     return v
 def save_web_config(body, first=False):
+    if body.get("user_base") is not None:
+        v = str(body["user_base"]).strip().rstrip("/")
+        if v:
+            u = urlparse(v)
+            if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.query or u.fragment:
+                raise BizError("用户中心地址格式不正确")
+        set_setting("cfg_user_base", v)
     if body.get("ne_base") is not None:
         v = str(body["ne_base"]).strip().rstrip("/")
         if v and not v.startswith(("http://","https://")): raise BizError("NE 地址需以 http:// 或 https:// 开头")
@@ -114,7 +129,7 @@ def save_web_config(body, first=False):
         set_setting("cfg_admin_pass_hash", _hash_pw(str(body["admin_password"])))
     cfg_admin_secret(); _ne_cache["at"] = 0
 def masked_config():
-    return {"configured": admin_configured(), "ne_base": cfg_ne_base(),
+    return {"configured": admin_configured(), "ne_base": cfg_ne_base(), "user_base": get_setting("cfg_user_base"),
             "has_ne_api_key": bool(cfg_ne_key()), "admin_user": cfg_admin_user(),
             "public_base": cfg_public_base()}
 
@@ -158,6 +173,10 @@ def cfg_tiers():
     except Exception:
         return dict(REDEEM_TIERS)
 def public_config():
+    with _db_lock:
+        return _read_config()
+
+def _read_config():
     return {"checkin_points": cfg_int("checkin_points"), "streak3_bonus": cfg_int("streak3_bonus"),
             "streak7_bonus": cfg_int("streak7_bonus"),
             "wheel_max": cfg_int("wheel_max"), "scratch_max": cfg_int("scratch_max"),
@@ -181,6 +200,15 @@ def add_points(c, username, delta, reason, note="", ref_id=""):
 
 # ---------------- NE 接口 ----------------
 _ne_cache = {"at": 0, "users": {}}
+_ne_lock = threading.Lock()
+NE_CACHE_SECONDS = 2
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+_ne_http = urllib.request.build_opener(NoRedirect)
+
 def ne_request(method, path, body=None, cookie=None, api_key=False, timeout=20, auth=None):
     if NE_MOCK:
         return mock_ne(method, path, body, cookie)
@@ -192,8 +220,10 @@ def ne_request(method, path, body=None, cookie=None, api_key=False, timeout=20, 
     if auth:
         headers["Authorization"] = auth
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(cfg_ne_base() + path, data=data, method=method, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    # 用户会话只交给用户中心。列表、管理和续期只走管理端。
+    base = cfg_user_base() if path == "/api/user/info" and not api_key else cfg_ne_base()
+    req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
+    with _ne_http.open(req, timeout=timeout) as r:
         return json.loads(r.read().decode() or "{}")
 
 # mock 数据仅自测用：X-Mock-User 头指定身份
@@ -222,41 +252,91 @@ def mock_ne(method, path, body, cookie):
         return {"status": "success", "count": len(body["users"])}
     raise urllib.error.HTTPError(path, 404, "not found", None, None)
 
+def fetch_users():
+    users, limit = {}, 200
+    for page in range(1, 501):
+        r = ne_request("GET", f"/api/users/list?page={page}&pageSize={limit}", api_key=True)
+        if not isinstance(r, dict) or r.get("status") in ("error", "failed") or r.get("success") is False:
+            raise BizError("NE 未能返回用户列表")
+        data = r.get("data")
+        total = r.get("total")
+        if isinstance(data, dict) and isinstance(data.get("list"), list):
+            total = data.get("total", total)
+            data = data["list"]
+        if isinstance(data, list):
+            rows = {str(row["username"]): row for row in data if isinstance(row, dict) and row.get("username")}
+        elif isinstance(data, dict):
+            rows = {str(row.get("username") or k): row for k, row in data.items() if isinstance(row, dict)}
+        else:
+            raise BizError("NE 用户列表格式异常，已停止同步")
+        if len(rows) != len(data):
+            raise BizError("NE 用户记录不完整，已停止同步")
+        previous = len(users)
+        users.update(rows)
+        if not rows or len(users) == previous:
+            if total is not None and int(total) > len(users):
+                raise BizError("NE 返回的用户分页不完整，请重试")
+            return users
+        if total is not None and len(users) >= int(total):
+            return users
+        if total is None and len(rows) < limit:
+            return users
+    raise BizError("NE 用户列表分页超出范围")
+
 def ne_all_users(force=False):
-    """全部 NE 用户（缓存10分钟），username -> {template,p115_uid,expiry_date,...}"""
-    if not force and time.time() - _ne_cache["at"] < 600 and _ne_cache["users"]:
-        return _ne_cache["users"]
-    r = ne_request("GET", "/api/users/list?page=1&pageSize=1000", api_key=True)
-    users = r.get("data") or {}
-    # data 可能是 dict 或 list，统一成 dict
-    if isinstance(users, list):
-        users = {u.get("username"): u for u in users if u.get("username")}
-    _ne_cache.update(at=time.time(), users=users)
-    return users
+    started = time.monotonic()
+    with _ne_lock:
+        if _ne_cache["at"] >= started:
+            return _ne_cache["users"]
+        if not force and _ne_cache["at"] and time.monotonic() - _ne_cache["at"] < NE_CACHE_SECONDS:
+            return _ne_cache["users"]
+        users = fetch_users()
+        _ne_cache.update(at=time.monotonic(), users=users)
+        return users
+
+def user_record(username, force=False):
+    users = ne_all_users(force=force)
+    if username not in users and not force:
+        users = ne_all_users(force=True)
+    return users.get(username) or {}
 
 def is_load_balance(u):
-    if not u: return False
-    vals = " ".join(str(v) for v in u.values() if isinstance(v, (str, int)))
-    return any(k in vals for k in ("load_balance", "负载均衡", "均衡负载"))
-def eligible_user(u): return bool(u) and not is_load_balance(u)
+    if not u:
+        return False
+    if u.get("load_balance") is True:
+        return True
+    fields = ("uid115","p115_uid","uid_115","drive_mode","line_mode","mode","line","template","route","group_mode")
+    return any(str(u.get(k, "")).strip().lower() in {"load_balance","负载均衡","均衡负载"} for k in fields)
+
+def eligible_user(u):
+    return bool(u) and not is_load_balance(u)
+
 def avatar_url(u):
     if not u: return ""
     for k in ("avatar","avatar_url","headimg","head_img","profile_image","photo","image_url"):
         v=u.get(k)
         if isinstance(v,str) and v.startswith(("http://","https://","/")): return v
     return ""
-def eligible(username): return eligible_user(ne_all_users().get(username))
+def eligible(username): return eligible_user(user_record(username, force=True))
+
+class IdentityError(Exception):
+    pass
 
 def verify_ne_identity(cookie_header, auth=None):
-    """转发 NE 会话 cookie 调 /api/user/info，返回 user dict 或 None。"""
-    if not cookie_header:
+    if not auth and not any(part.partition("=")[2].strip() for part in (cookie_header or "").split(";")):
         return None
     try:
-        r = ne_request("GET", "/api/user/info", cookie=cookie_header, auth=auth)
-        u = r.get("user") or {}
-        return u if u.get("username") else None
+        r = ne_request("GET", "/api/user/info", cookie=cookie_header, auth=auth, timeout=10)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401,403):
+            raise IdentityError("NE 登录校验被拒绝，请确认用户中心地址和登录状态") from None
+        raise ConnectionError("NE 用户中心响应异常") from None
     except Exception:
-        return None
+        raise ConnectionError("无法连接 NE 用户中心，请检查用户中心地址") from None
+    u = r.get("user") if isinstance(r, dict) else None
+    if not isinstance(u, dict) or not u.get("username") or r.get("loggedIn") is False:
+        raise IdentityError("NE 未返回已登录用户")
+    return u
 
 # ---------------- 核心业务 ----------------
 class BizError(Exception):
@@ -264,7 +344,7 @@ class BizError(Exception):
 
 def require_eligible(username):
     if not eligible(username):
-        raise BizError("均衡负载用户不能签到")
+        raise BizError("当前账号不能参与积分活动")
 
 def do_checkin(username, source="web", day=None):
     require_eligible(username)
@@ -297,13 +377,27 @@ def parse_expiry(s):
     except Exception:
         return None
 
+_redeem_lock = threading.Lock()
+_redeeming = set()
+
 def do_redeem(username, cost):
-    require_eligible(username)
+    with _redeem_lock:
+        if username in _redeeming:
+            raise BizError("兑换正在处理中")
+        _redeeming.add(username)
+    try:
+        return _redeem(username, cost)
+    finally:
+        with _redeem_lock:
+            _redeeming.discard(username)
+
+def _redeem(username, cost):
     tiers = cfg_tiers()
     if cost not in tiers:
         raise BizError("兑换档位不存在")
     days = tiers[cost]
-    ne_user = ne_all_users(force=True).get(username) or {}
+    ne_user = user_record(username, force=True)
+    if not eligible_user(ne_user): raise BizError("当前账号不能兑换")
     old_raw = ne_user.get("expiry_date")
     if old_raw and "永不" in str(old_raw):
         raise BizError("你的账号永不过期，无需兑换")
@@ -319,12 +413,12 @@ def do_redeem(username, cost):
     try:
         r = ne_request("POST", "/api/users/batch_expiry",
                        {"users": [{"username": username, "expiry_date": str(new)}]}, api_key=True)
-        if r.get("status") not in ("success", None) and not r.get("count"):
+        if r.get("status") not in ("success", None) or r.get("count", 1 if r.get("status") == "success" else 0) != 1:
             raise BizError("NE 延到期失败")
     except Exception as e:
         with _db_lock, db() as c:
             add_points(c, username, cost, "redeem_refund", "兑换失败退回", ""); c.commit()
-        raise BizError(f"NE 延到期失败，积分已退回：{e}")
+        raise BizError("NE 延到期失败，积分已退回")
     with _db_lock, db() as c:
         ensure_user(c, username)
         c.execute("INSERT INTO redemptions(username,points_cost,days,old_expiry,new_expiry,status,created_at) VALUES(?,?,?,?,?,'ok',?)",
@@ -380,6 +474,8 @@ def do_game(username, kind, answer=None, qid=None, token=None):
 
 def batch_grant(amount, note, usernames=None):
     """节日批量发放：默认全部可签到用户（按 NE 分组/线路判定）。"""
+    if not 0 < amount <= 100000:
+        raise BizError("每人发放积分必须在 1–100000 之间")
     if usernames is None:
         usernames = [n for n, u in ne_all_users(force=True).items() if eligible_user(u)]
     with _db_lock, db() as c:
@@ -394,8 +490,10 @@ def adjust_points(username, delta, note):
         c.commit()
     return bal
 
-def user_overview(username):
-    ne_u = ne_all_users().get(username) or {}
+def user_overview(username, identity=None):
+    ne_u = user_record(username)
+    blocked = is_load_balance(identity) or is_load_balance(ne_u)
+    config = public_config()
     with db() as c:
         u = ensure_user(c, username); c.commit()
         week = []
@@ -404,17 +502,18 @@ def user_overview(username):
         for i in range(7):
             d = monday + timedelta(days=i)
             week.append({"day": str(d), "weekday": i + 1, "checked": str(d) in done, "is_today": d == today()})
+        played = bool(c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone())
         ledger = [dict(r) for r in c.execute(
             "SELECT delta,balance_after,reason,note,created_at FROM ledger WHERE username=? ORDER BY id DESC LIMIT 30", (username,))]
-    return {"username": username, "eligible": eligible_user(ne_u), "load_balance": is_load_balance(ne_u),
-            "template": ne_u.get("template"), "avatar": avatar_url(ne_u), "expiry_date": ne_u.get("expiry_date"),
+    return {"username": username, "eligible": bool(ne_u) and not blocked, "load_balance": blocked,
+            "template": (identity or {}).get("template") or ne_u.get("template"), "avatar": avatar_url(ne_u), "expiry_date": ne_u.get("expiry_date"),
             "points": u["points"], "streak": u["streak"],
-            "checked_today": u["last_checkin"] == str(today()), "week": week, "game_played_today": bool(c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone()),
-            "config": public_config(), "tiers": public_config()["tiers"],
+            "checked_today": u["last_checkin"] == str(today()), "week": week, "game_played_today": played,
+            "config": config, "tiers": config["tiers"],
             "ledger": ledger}
 
 BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays"]
-BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_public_base","cfg_admin_user"}
+BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_user_base","cfg_public_base","cfg_admin_user"}
 def export_backup():
     with db() as c:
         data = {t: [dict(r) for r in c.execute(f"SELECT * FROM {t}")] for t in BACKUP_TABLES}
@@ -480,6 +579,7 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "private, no-store")
         self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
         self.send_header("Access-Control-Allow-Credentials", "true")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
@@ -514,26 +614,32 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
             if p.path == "/health":
-                return self.send_json({"ok": True, "service": "nextdock-points"})
+                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 2})
             if p.path in ("/", "/admin"):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
                 self.end_headers(); return self.wfile.write(body)
             if p.path == "/admin/api/config/status":
                 return self.send_json(masked_config())
             if p.path == "/points/game/question":
                 u = self.identity()
                 if not u: return self.send_json({"error": "未登录"}, 401)
+                if is_load_balance(u): raise BizError("负载均衡账号仅可查看积分")
                 return self.send_json(quiz_question(u["username"]))
             if p.path == "/points/me":
                 u = self.identity()
                 if not u: return self.send_json({"error": "未登录"}, 401)
-                return self.send_json(user_overview(u["username"]))
+                return self.send_json(user_overview(u["username"], u))
             if p.path.startswith("/admin/api/"):
                 if not admin_ok(self.headers.get("Cookie", "")):
                     return self.send_json({"error": "未登录"}, 401)
                 return self.admin_get(p.path, q)
             return self.send_json({"error": "not found"}, 404)
+        except IdentityError as e:
+            return self.send_json({"error": str(e)}, 401)
+        except ConnectionError as e:
+            return self.send_json({"error": str(e)}, 502)
         except BizError as e:
             return self.send_json({"error": str(e)}, 400)
         except Exception as e:
@@ -559,6 +665,7 @@ class Handler(BaseHTTPRequestHandler):
             if p.path.startswith("/points/"):
                 u = self.identity()
                 if not u: return self.send_json({"error": "未登录"}, 401)
+                if is_load_balance(u): raise BizError("负载均衡账号仅可查看积分")
                 name = u["username"]
                 if p.path == "/points/checkin":
                     return self.send_json(do_checkin(name, "web"))
@@ -571,6 +678,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "未登录"}, 401)
                 return self.admin_post(p.path, body)
             return self.send_json({"error": "not found"}, 404)
+        except IdentityError as e:
+            return self.send_json({"error": str(e)}, 401)
+        except ConnectionError as e:
+            return self.send_json({"error": str(e)}, 502)
         except BizError as e:
             return self.send_json({"error": str(e)}, 400)
         except Exception as e:
@@ -581,7 +692,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/api/config":
             return self.send_json(masked_config())
         if path == "/admin/api/overview":
-            ne = ne_all_users()
+            ne = ne_all_users(force=True)
             elig = [n for n, u in ne.items() if eligible_user(u)]
             with db() as c:
                 pool = c.execute("SELECT COALESCE(SUM(points),0) s FROM users").fetchone()["s"]
@@ -607,7 +718,7 @@ class Handler(BaseHTTPRequestHandler):
                 "total_redeem_days": red_total["d"], "load_balance": len(ne)-len(elig),
                 "config": public_config()})
         if path == "/admin/api/users":
-            ne = ne_all_users()
+            ne = ne_all_users(force=True)
             search = (q.get("search") or [""])[0].lower()
             with db() as c:
                 rows = {r["username"]: dict(r) for r in c.execute("SELECT * FROM users")}
@@ -625,7 +736,7 @@ class Handler(BaseHTTPRequestHandler):
                     "gained": (agg.get(name) or {}).get("gained") or 0,
                     "redeemed": (agg.get(name) or {}).get("redeemed") or 0})
             out.sort(key=lambda x: -x["points"])
-            return self.send_json({"users": out})
+            return self.send_json({"users": out, "synced_at": ts()})
         if path == "/admin/api/ledger":
             name = (q.get("username") or [""])[0]
             with db() as c:
@@ -646,7 +757,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/api/export.csv":
             buf = io.StringIO(); w = csv.writer(buf)
             w.writerow(["username", "template", "points", "streak", "last_checkin", "expiry_date"])
-            ne = ne_all_users()
+            ne = ne_all_users(force=True)
             with db() as c:
                 rows = {r["username"]: r for r in c.execute("SELECT * FROM users")}
             for name, u in sorted(ne.items()):
@@ -675,17 +786,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/api/batch-grant":
             amount, note = int(body["amount"]), body.get("note", "")
             names = [n for n, u in ne_all_users(force=True).items() if eligible_user(u)]
+            if not 0 < amount <= 100000:
+                raise BizError("每人发放积分必须在 1–100000 之间")
+            scope = hashlib.sha256(json.dumps(sorted(names)).encode()).hexdigest()
+            if body.get("scope", scope) != scope:
+                raise BizError("NE 用户范围已变化，请重新确认发放")
             if body.get("preview"):
-                return self.send_json({"preview": True, "count": len(names), "total": amount * len(names)})
+                return self.send_json({"preview": True, "scope": scope, "count": len(names), "total": amount * len(names)})
             n, total = batch_grant(amount, note, names)
             return self.send_json({"ok": True, "count": n, "total": total})
         if path == "/admin/api/settings":
+            pending = {}
             for k in CONFIG_DEFAULTS:
                 if k in body:
                     try: v = int(body[k])
                     except Exception: raise BizError("规则积分必须是整数")
                     if v < 0 or v > 100000: raise BizError("规则积分需在 0–100000 之间")
-                    set_setting(k, v)
+                    pending[k] = str(v)
             if "redeem_tiers" in body:
                 tiers = {}
                 for t in body["redeem_tiers"]:
@@ -695,7 +812,9 @@ class Handler(BaseHTTPRequestHandler):
                     if str(cost) in tiers: raise BizError("兑换档位积分不能重复")
                     tiers[str(cost)] = days
                 if not tiers: raise BizError("至少保留一个兑换档位")
-                set_setting("redeem_tiers", json.dumps(tiers))
+                pending["redeem_tiers"] = json.dumps(tiers)
+            with _db_lock, db() as c:
+                c.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)", pending.items())
             return self.send_json({"ok": True, "config": public_config()})
         return self.send_json({"error": "not found"}, 404)
 

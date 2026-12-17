@@ -30,4 +30,6 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: mouyanbin/nextdock:latest
+          tags: |
+            mouyanbin/nextdock:latest
+            mouyanbin/nextdock:sha-${{ github.sha }}

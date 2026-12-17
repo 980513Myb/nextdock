@@ -588,6 +588,7 @@
           <option value="streak-desc">连续签到天数</option>
           <option value="earned-desc">累计获得</option>
         </select>
+        <button class="btn" type="button" id="syncUsers">同步 NE</button>
         <button class="btn" type="button" onclick="location.href='/admin/api/export.csv'">导出 CSV</button>
       </div>
     </div>
@@ -755,8 +756,11 @@
         <span class="tag gold" id="neStatus">待填写</span>
       </div>
       <div class="field">
-        <label for="neUrl">NE 内网地址</label>
+        <label for="neUrl">NE 管理接口地址</label>
         <input type="url" id="neUrl" placeholder="如 http://192.168.1.10:端口" autocomplete="off" spellcheck="false">
+        <label for="userBase" style="margin-top:12px">NE 用户中心地址（选填）</label>
+        <input type="url" id="userBase" placeholder="同一服务留空，分端口时填写用户中心根地址" autocomplete="off" spellcheck="false">
+        <p class="hint">只用于 /api/user/info 验证网页登录。管理密钥不会发往此地址。</p>
         <p class="hint">填 NE 容器的内网地址（内网 IP 或容器名 + 端口）。与本容器同在内网，直接连，不走代理。</p>
       </div>
       <div class="field">
@@ -897,7 +901,7 @@ const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"']/g
 const fmt=n=>Number(n||0).toLocaleString("zh-CN");
 let users=[],overview=null,ledgerFilterUser=null,adjUser=null,eligibleCount=0;
 function toast(m){const t=$("toast");t.innerHTML=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3200)}
-async function api(p,m,b){const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});
+async function api(p,m,b){const r=await fetch(p,{cache:"no-store",method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});
  let d={};try{d=await r.json()}catch(e){}
  if(r.status===401){showLogin();throw new Error(d.error||"未登录")}
  if(!r.ok)throw new Error(d.error||("HTTP "+r.status));return d}
@@ -908,13 +912,13 @@ async function boot(){
   if(!st.configured){$("loginForm").hidden=true;$("setupForm").hidden=false;$("loginDesc").textContent="首次配置";
    if(st.ne_base)$("sNe").value=st.ne_base;showLogin();return}
  }catch(e){}
- try{await init()}catch(e){showLogin()}
+ try{await init()}catch(e){toast(esc(e.message))}
 }
 async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig()]);grantPreview();packetPreview()}
 $("loginBtn").onclick=async()=>{try{await api("/admin/api/login","POST",{username:$("loginUser").value,password:$("loginPw").value});await init()}catch(e){$("loginErr").textContent=e.message}};
 $("loginPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
 $("setupBtn").onclick=async()=>{try{await api("/admin/api/setup","POST",{ne_base:$("sNe").value,ne_api_key:$("sNeKey").value,public_base:$("sPub").value,admin_user:$("sUser").value,admin_password:$("sPw").value});await init()}catch(e){$("setupErr").textContent=e.message}};
-async function loadOverview(){const o=overview=await api("/admin/api/overview");eligibleCount=o.eligible;
+async function loadOverview(background=false){const o=overview=await api("/admin/api/overview");eligibleCount=o.eligible;
  $("kpiPool").textContent=fmt(o.points_pool);
  $("kpiEligible").innerHTML=fmt(o.eligible)+' <small>人</small>';
  $("kpiEligibleHint").textContent=`全站 ${o.total_users} 人，均衡负载 ${o.load_balance} 人灰色不可签到`;
@@ -935,19 +939,48 @@ async function loadOverview(){const o=overview=await api("/admin/api/overview");
  $("segbar").innerHTML=gd.map((g,i)=>`<div style="flex:${Math.max(g.total,0.01)};background:${gcolors[i%gcolors.length]};color:${i===0?"#fff":"var(--ink)"}" title="${esc(g.name)}">${g.total}</div>`).join("");
  $("segLegend").innerHTML=gd.map((g,i)=>`<span><i style="background:${gcolors[i%gcolors.length]}"></i>${esc(g.name)} <b class="num">${g.total} 人</b> · 可签到 ${g.eligible} / 均衡负载 ${g.load_balance}</span>`).join("");
  $("tiers").innerHTML=o.config.tiers.map((t,i)=>`<div class="tier${i===1?" hot":""}"><b class="num">${fmt(t.cost)} 分</b><span>兑换</span><em>${t.days} 天</em><span class="per num">约 ${(t.cost/t.days).toFixed(1)} 分 / 天</span></div>`).join("");
+ $("grantScopeOpt").textContent=`全部可签到用户（${o.eligible} 人）`;
+ if(background){grantPreview();return}
  $("cfgCheckin").value=o.config.checkin_points;$("cfgS3").value=o.config.streak3_bonus;$("cfgS7").value=o.config.streak7_bonus;
  $("cfgWheel").value=o.config.wheel_max;$("cfgScratch").value=o.config.scratch_max;$("cfgQuiz").value=o.config.quiz_points;
  $("tierRows").innerHTML="";o.config.tiers.forEach(t=>addTier(t.cost,t.days));
  $("grantScopeOpt").textContent=`全部可签到用户（${o.eligible} 人）`;
 }
-async function loadUsers(){const d=await api("/admin/api/users");users=d.users;renderUsers()}
+let syncing=null,syncedAt="";
+function loadUsers(){
+ if(syncing)return syncing;
+ $("syncUsers").disabled=true;
+ syncing=api("/admin/api/users").then(d=>{
+  const changed=!syncedAt||JSON.stringify(users)!==JSON.stringify(d.users);
+  users=d.users;syncedAt=d.synced_at||"";
+  if(changed)renderUsers();else updateCount()
+ }).catch(e=>{$("userCount").textContent="同步失败，保留上次列表。"+e.message;throw e})
+ .finally(()=>{syncing=null;$("syncUsers").disabled=false});
+ return syncing;
+}
+function refreshUsers(){
+ if(document.hidden||$("loginOverlay").classList.contains("show"))return;
+ if(location.hash==="#users")loadUsers().catch(()=>{});
+ if(["","#overview","#grant"].includes(location.hash))
+  loadOverview(true).catch(()=>{$("kpiEligibleHint").textContent="NE 同步失败，请稍后重试"});
+
+}
+$("syncUsers").onclick=()=>loadUsers().catch(e=>toast(esc(e.message)));
+window.addEventListener("hashchange",refreshUsers);
+document.addEventListener("visibilitychange",refreshUsers);
+window.addEventListener("focus",refreshUsers);
+setInterval(refreshUsers,5000);
+function updateCount(){
+ const count=$("userList").querySelectorAll(".tbl-row").length;
+ $("userCount").textContent=`显示 ${count} 人 · 全站 ${users.length} 人 · 同步于 ${syncedAt}`
+}
 function renderUsers(){const q=$("searchInput").value.trim().toLowerCase(),sort=$("sortSelect").value;
  let list=users.filter(u=>!q||u.username.toLowerCase().includes(q));
  list.sort((a,b)=>sort==="pts-asc"?a.points-b.points:sort==="streak-desc"?b.streak-a.streak:sort==="earned-desc"?b.gained-a.gained:b.points-a.points);
  const today=new Date().toLocaleDateString("sv-SE");
  $("userList").innerHTML=list.length?list.map(u=>`<div class="tbl-row${u.eligible?"":" grey"}">
   <div class="who"><div class="avatar">${u.avatar?`<img src="${esc(u.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" onerror="this.remove()">`:esc(u.username.charAt(0).toUpperCase())}</div><div><b>${esc(u.username)}</b>
-  <span><i class="dot${u.last_checkin===today?"":" off"}"></i>${u.last_checkin===today?"今日已签到":"今日未签到"}</span></div></div>
+  <span><i class="dot${u.last_checkin===today?"":" off"}"></i>${u.last_checkin===today?"今日已签到":"今日未签到"}</span><span>到期 ${esc(u.expiry_date||"未提供")}</span></div></div>
   <div class="cell"><small>分组</small><span class="tag ${u.eligible?"green":"gray"}">${esc(u.template||"N/A")} · ${u.eligible?"可签到":"均衡负载·灰色"}</span></div>
   <div class="cell pts-cell num"><small>当前积分</small>${fmt(u.points)}</div>
   <div class="cell num"><small>连续签到</small>${u.streak} 天</div>
@@ -956,7 +989,7 @@ function renderUsers(){const q=$("searchInput").value.trim().toLowerCase(),sort=
   <div class="cell"><small>最后签到</small>${esc(u.last_checkin||"-")}</div>
   <div class="row-actions"><button class="btn primary" data-adjust="${esc(u.username)}">调整积分</button>
   <button class="btn" data-ledger="${esc(u.username)}">看流水</button></div></div>`).join(""):'<div class="empty">没有找到匹配的用户</div>';
- $("userCount").textContent=`显示 ${list.length} 人 · 全站 ${users.length} 人`;
+ updateCount();
  document.querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>openAdjust(b.dataset.adjust));
  document.querySelectorAll("[data-ledger]").forEach(b=>b.onclick=async()=>{ledgerFilterUser=b.dataset.ledger;await loadLedger();location.hash="#ledger"});
 }
@@ -999,10 +1032,18 @@ function grantPreview(){const per=parseInt($("grantPts").value,10)||0,note=$("gr
  $("grantBtn").disabled=per<=0;$("grantBtn").textContent=`确认发放（${eligibleCount} 人 × ${fmt(per)} 分）`}
 ["grantPts","grantNote","grantScope"].forEach(id=>{$(id).addEventListener("input",grantPreview);$(id).addEventListener("change",grantPreview)});
 document.querySelectorAll("[data-grant]").forEach(b=>b.onclick=()=>{$("grantPts").value=b.dataset.grant;grantPreview()});
-$("grantBtn").onclick=async()=>{const per=parseInt($("grantPts").value,10)||0;
- if(!confirm(`确认给 ${eligibleCount} 位可签到用户每人发 ${per} 分？`))return;
- try{const r=await api("/admin/api/batch-grant","POST",{amount:per,note:$("grantNote").value.trim()});
- toast(`已发放：${r.count} 人，共 ${fmt(r.total)} 分`);await init()}catch(e){toast(esc(e.message))}};
+let granting=false;
+$("grantBtn").onclick=async()=>{
+ if(granting)return;
+ const amount=Number($("grantPts").value),note=$("grantNote").value.trim();
+ granting=true;$("grantBtn").disabled=true;
+ try{
+  const p=await api("/admin/api/batch-grant","POST",{amount,note,preview:true});
+  if(!p.count||!confirm(`确认给 ${p.count} 位可签到用户每人发 ${amount} 分，共 ${p.total} 分？`))return;
+  const r=await api("/admin/api/batch-grant","POST",{amount,note,scope:p.scope});
+  toast(`已发放：${r.count} 人，共 ${fmt(r.total)} 分`);await init()
+ }catch(e){toast(esc(e.message))}finally{granting=false;grantPreview()}
+};
 function packetPreview(){const total=parseInt($("packetTotal").value,10)||0,count=Math.max(1,parseInt($("packetCount").value,10)||1);
  let left=total,parts=[];for(let i=0;i<count;i++){const v=i===count-1?left:Math.max(1,Math.floor(Math.random()*Math.max(2,left-(count-i-1))*0.7));parts.push(v);left-=v}
  $("packetPreview").innerHTML=`<div class="row"><span>随机预览</span><b>${parts.map(fmt).join(" / ")} 分</b></div>
@@ -1020,13 +1061,13 @@ $("saveRulesBtn").onclick=async()=>{try{const tiers=[...document.querySelectorAl
  toast("规则已保存，立即生效");await loadOverview()}catch(e){toast(esc(e.message))}};
 function setStatus(id,ok,text){const e=$(id);e.textContent=text;e.className="tag "+(ok?"green":"gold")}
 async function loadConfig(){const c=await api("/admin/api/config");
- $("neUrl").value=c.ne_base||"";$("publicUrl").value=c.public_base||"";$("adminUser").value=c.admin_user||"";
+ $("neUrl").value=c.ne_base||"";$("userBase").value=c.user_base||"";$("publicUrl").value=c.public_base||"";$("adminUser").value=c.admin_user||"";
  $("neKey").placeholder=c.has_ne_api_key?"已保存，留空不修改":"在 NE 后台生成的密钥";
 
  setStatus("neStatus",!!(c.ne_base&&c.has_ne_api_key),c.ne_base&&c.has_ne_api_key?"已填写":"待填写");
  setStatus("publicStatus",!!c.public_base,c.public_base?"已填写":"待填写")}
 document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{const i=$(b.dataset.show);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"显示":"隐藏"});
-function configBody(){return{ne_base:$("neUrl").value.trim(),ne_api_key:$("neKey").value.trim(),public_base:$("publicUrl").value.trim(),admin_user:$("adminUser").value.trim(),admin_password:$("adminPw").value}}
+function configBody(){return{user_base:$("userBase").value.trim(),ne_base:$("neUrl").value.trim(),ne_api_key:$("neKey").value.trim(),public_base:$("publicUrl").value.trim(),admin_user:$("adminUser").value.trim(),admin_password:$("adminPw").value}}
 async function testOne(target){const r=await api("/admin/api/config/test","POST",{target,...configBody()});
  setStatus(target+"Status",true,"连接正常");return r}
 document.querySelectorAll("[data-test]").forEach(b=>b.onclick=async()=>{b.disabled=true;const old=b.textContent;b.textContent="测试中…";
@@ -1036,7 +1077,7 @@ $("testAllBtn").onclick=async()=>{const btn=$("testAllBtn");btn.disabled=true;
  for(const t of ["ne","public"]){try{await testOne(t)}catch(e){setStatus(t+"Status",false,"连接失败");toast(t.toUpperCase()+"："+esc(e.message))}}
  btn.disabled=false};
 $("saveSettingsBtn").onclick=async()=>{try{await api("/admin/api/config","POST",configBody());
- $("neKey").value="";$("adminPw").value="";toast("设置已保存到容器，立即生效");await loadConfig()}catch(e){toast(esc(e.message))}};
+ $("neKey").value="";$("adminPw").value="";toast("设置已保存到容器，立即生效");await loadConfig();await loadUsers()}catch(e){toast(esc(e.message))}};
 $("bkFile").addEventListener("change",async function(){const f=this.files[0];if(!f)return;
  if(!confirm("导入将覆盖现有积分数据，确定？")){this.value="";return}
  try{const backup=JSON.parse(await f.text());const d=await api("/admin/api/backup/import","POST",{backup});
