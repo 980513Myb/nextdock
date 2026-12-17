@@ -20,12 +20,14 @@ DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_PATH = os.environ.get("DB_PATH", os.path.join(DATA_DIR, "points.db"))
 NE_BASE = os.environ.get("NE_BASE", "https://fb.framebase.top").rstrip("/")
 NE_API_KEY = os.environ.get("NE_API_KEY", "")
+NF_BASE = os.environ.get("NF_BASE", "").rstrip("/")
+NF_API_KEY = os.environ.get("NF_API_KEY", "")
 NE_MOCK = os.environ.get("NE_MOCK", "") == "1"          # 自测/演示模式，不连真实 NE
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")    # 必填，部署时在 compose 里改
 ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "") or ADMIN_PASSWORD or "change-me"
 
-ELIGIBLE_LABEL = "非均衡负载"
+ELIGIBLE_LABEL = "可签到"  # 分组名读 NE template，不写死
 REDEEM_TIERS = {100: 7, 300: 30, 1800: 180, 3600: 360}   # 积分 -> 天数
 CHECKIN_POINTS, STREAK3_BONUS, STREAK7_BONUS = 10, 10, 20
 
@@ -78,6 +80,8 @@ def set_setting(k, v):
 # ---- 网页配置（存 data/points.db settings，环境变量仅作首次兜底） ----
 def cfg_ne_base(): return (get_setting("cfg_ne_base") or NE_BASE).rstrip("/")
 def cfg_ne_key(): return get_setting("cfg_ne_api_key") or NE_API_KEY
+def cfg_nf_base(): return (get_setting("cfg_nf_base") or NF_BASE).rstrip("/")
+def cfg_nf_key(): return get_setting("cfg_nf_api_key") or NF_API_KEY
 def cfg_public_base(): return get_setting("cfg_public_base").rstrip("/")  # 容器外网地址，给 NE 页面用
 def cfg_admin_user(): return get_setting("cfg_admin_user") or ADMIN_USER
 def _hash_pw(pw, salt=None):
@@ -104,6 +108,11 @@ def save_web_config(body, first=False):
         if v and not v.startswith(("http://","https://")): raise BizError("NE 地址需以 http:// 或 https:// 开头")
         if v: set_setting("cfg_ne_base", v)
     if body.get("ne_api_key"): set_setting("cfg_ne_api_key", str(body["ne_api_key"]).strip())
+    if body.get("nf_base") is not None:
+        v = str(body["nf_base"]).strip().rstrip("/")
+        if v and not v.startswith(("http://","https://")): raise BizError("NF 地址需以 http:// 或 https:// 开头")
+        set_setting("cfg_nf_base", v)
+    if body.get("nf_api_key"): set_setting("cfg_nf_api_key", str(body["nf_api_key"]).strip())
     if body.get("public_base") is not None:
         v = str(body["public_base"]).strip().rstrip("/")
         if v and not v.startswith(("http://","https://")): raise BizError("容器外网地址需以 http:// 或 https:// 开头")
@@ -116,7 +125,41 @@ def save_web_config(body, first=False):
 def masked_config():
     return {"configured": admin_configured(), "ne_base": cfg_ne_base(),
             "has_ne_api_key": bool(cfg_ne_key()), "admin_user": cfg_admin_user(),
+            "nf_base": cfg_nf_base(), "has_nf_api_key": bool(cfg_nf_key()),
             "public_base": cfg_public_base()}
+
+def _test_http(url, headers=None):
+    if not url or not url.startswith(("http://", "https://")):
+        raise BizError("地址需以 http:// 或 https:// 开头")
+    req = urllib.request.Request(url, headers=headers or {}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            r.read(2048); return {"ok": True, "status": r.status}
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403): raise BizError(f"连通但密钥被拒（HTTP {e.code}）")
+        raise BizError(f"HTTP {e.code}")
+    except Exception as e:
+        raise BizError(f"连不上：{e}")
+def test_connection(body):
+    target = str(body.get("target") or "")
+    if target == "ne":
+        base = str(body.get("ne_base") or cfg_ne_base()).strip().rstrip("/")
+        key = str(body.get("ne_api_key") or cfg_ne_key()).strip()
+        if NE_MOCK: return {"ok": True, "mock": True}
+        return _test_http(base + "/api/users/list?page=1&pageSize=1",
+                          {"Authorization": "Bearer " + key} if key else {})
+    if target == "nf":
+        base = str(body.get("nf_base") or cfg_nf_base()).strip().rstrip("/")
+        key = str(body.get("nf_api_key") or cfg_nf_key()).strip()
+        if not base: raise BizError("请先填 NF 内网地址")
+        path = "" if base.endswith("/api/openapi") else "/api/openapi"
+        return _test_http(base + path + "/quota", {"X-API-Key": key} if key else {})
+    if target == "public":
+        base = str(body.get("public_base") or cfg_public_base()).strip().rstrip("/")
+        if not base: raise BizError("请先填容器外网地址")
+        try: return _test_http(base + "/health")
+        except BizError: return _test_http(base + "/")
+    raise BizError("未知测试目标")
 
 # 可配置规则（后台设置页改，存 settings 表，立即生效）
 CONFIG_DEFAULTS = {"checkin_points": 10, "streak3_bonus": 10, "streak7_bonus": 20}
@@ -228,7 +271,7 @@ class BizError(Exception):
 
 def require_eligible(username):
     if not eligible(username):
-        raise BizError("均衡负载用户不能签到（仅非均衡负载用户参加）")
+        raise BizError("均衡负载用户不能签到")
 
 def do_checkin(username, source="web", day=None):
     require_eligible(username)
@@ -341,7 +384,7 @@ def do_game(username, kind, answer=None, qid=None, token=None):
     return {"kind": kind, "points": pts, "balance": bal, "note": note}
 
 def batch_grant(amount, note, usernames=None):
-    """节日批量发放：默认全部非均衡负载用户。"""
+    """节日批量发放：默认全部可签到用户（按 NE 分组/线路判定）。"""
     if usernames is None:
         usernames = [n for n, u in ne_all_users(force=True).items() if eligible_user(u)]
     with _db_lock, db() as c:
@@ -376,7 +419,7 @@ def user_overview(username):
             "ledger": ledger}
 
 BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays"]
-BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret"}
+BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_nf_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_nf_base","cfg_public_base","cfg_admin_user"}
 def export_backup():
     with db() as c:
         data = {t: [dict(r) for r in c.execute(f"SELECT * FROM {t}")] for t in BACKUP_TABLES}
@@ -553,12 +596,21 @@ class Handler(BaseHTTPRequestHandler):
                     d = today() - timedelta(days=i)
                     week.append({"day": str(d), "n": c.execute("SELECT COUNT(*) n FROM checkins WHERE day=?", (str(d),)).fetchone()["n"]})
                 red_today = c.execute("SELECT COUNT(*) n,COALESCE(SUM(points_cost),0) s FROM redemptions WHERE date(created_at)=?", (str(today()),)).fetchone()
-            groups = {}
+                red_total = c.execute("SELECT COUNT(*) n,COALESCE(SUM(points_cost),0) s,COALESCE(SUM(days),0) d FROM redemptions").fetchone()
+            groups = {}; group_details = {}
             for u in ne.values():
-                groups[u.get("template") or "N/A"] = groups.get(u.get("template") or "N/A", 0) + 1
+                g = str(u.get("template") or "N/A")  # NE 真实分组名，原样显示
+                groups[g] = groups.get(g, 0) + 1
+                d = group_details.setdefault(g, {"name": g, "total": 0, "eligible": 0, "load_balance": 0})
+                d["total"] += 1
+                d["eligible" if eligible_user(u) else "load_balance"] += 1
             return self.send_json({"total_users": len(ne), "eligible": len(elig), "groups": groups,
+                "group_details": sorted(group_details.values(), key=lambda x: -x["total"]),
                 "points_pool": pool, "today_checkin": today_n, "week": week,
-                "today_redeem_count": red_today["n"], "today_redeem_points": red_today["s"], "config": public_config()})
+                "today_redeem_count": red_today["n"], "today_redeem_points": red_today["s"],
+                "total_redeem_count": red_total["n"], "total_redeem_points": red_total["s"],
+                "total_redeem_days": red_total["d"], "load_balance": len(ne)-len(elig),
+                "config": public_config()})
         if path == "/admin/api/users":
             ne = ne_all_users()
             search = (q.get("search") or [""])[0].lower()
@@ -617,6 +669,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/api/backup/import":
             payload = body.get("backup") if isinstance(body, dict) and "backup" in body else body
             return self.send_json({"ok": True, "counts": import_backup(payload)})
+        if path == "/admin/api/config/test":
+            return self.send_json(test_connection(body))
         if path == "/admin/api/config":
             save_web_config(body)
             return self.send_json({"ok": True, **masked_config()})

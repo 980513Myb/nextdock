@@ -1,210 +1,1042 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>帧界积分 · Points Admin</title>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>积分后台页面设计</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f3f5f7;color:#17202a}
-.side{position:fixed;left:0;top:0;bottom:0;width:220px;background:#0d1526;color:#dbe4f0;padding:20px 14px}
-.logo{font-size:20px;font-weight:800;color:#fff}.logo small{display:block;font-size:12px;color:#8fa3bd;font-weight:400}
-.nav{margin-top:26px;display:flex;flex-direction:column;gap:6px}
-.nav a{color:#c7d3e4;text-decoration:none;padding:12px 14px;border-radius:10px;font-size:15px}
-.nav a.on{background:#1d2c47;color:#fff}
-.who{position:absolute;bottom:18px;left:14px;right:14px;font-size:13px;color:#8fa3bd}
-.main{margin-left:220px;padding:22px;max-width:1180px}
-.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-.card{background:#fff;border-radius:16px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.05)}
-.card .t{color:#68778a;font-size:13px}.card .v{font-size:32px;font-weight:800;margin:6px 0}
-.card .s{color:#68778a;font-size:13px}
-.sec{background:#fff;border-radius:16px;padding:18px;margin-top:16px;box-shadow:0 1px 4px rgba(0,0,0,.05)}
-.sec h2{margin:0 0 12px;font-size:18px}
-table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:10px 8px;text-align:left;border-bottom:1px solid #edf0f3}
-.badge{background:#e6f6ec;color:#12805c;border-radius:99px;padding:2px 10px;font-size:12px}
-.badge.grey{background:#eef1f4;color:#68778a}
-button{background:#f5a623;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;min-height:44px}
-button.ghost{background:#fff;border:1px solid #d8dee6}
-input,select{padding:11px;border:1px solid #d8dee6;border-radius:10px;font-size:16px}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.bar{display:flex;align-items:flex-end;gap:10px;height:120px}.bar div{flex:1;background:#f5b93f;border-radius:8px 8px 0 0;min-height:6px;position:relative}
-.bar span{position:absolute;top:-22px;left:0;right:0;text-align:center;font-size:12px}
-dialog{border:0;border-radius:16px;padding:22px;width:min(420px,92vw)}
-#login{max-width:360px;margin:12vh auto;background:#fff;border-radius:18px;padding:26px}
-#login input{width:100%;margin:8px 0}
-.hide{display:none}
-@media(max-width:820px){
- .side{position:static;width:auto;padding:14px 16px 10px}
- .nav{position:fixed;left:0;right:0;bottom:0;z-index:50;flex-direction:row;background:#0d1526;
-   padding:6px 4px calc(6px + env(safe-area-inset-bottom));margin:0;overflow-x:auto}
- .nav a{flex:1;text-align:center;padding:8px 2px;font-size:12px;white-space:nowrap}
- .nav a.on{color:#f5b93f;background:none}
- .who{display:none}.main{margin:0;padding:14px 14px 110px}
- .cards{grid-template-columns:1fr 1fr}
-}
+  :root{
+    --bg:#edf0ed; --card:#ffffff; --card2:#f4f6f4; --ink:#14201a; --muted:#68766e;
+    --line:#e1e7e1; --green:#0e3b2e; --green2:#14532d; --mint:#dff0e4;
+    --gold:#c47d08; --gold2:#f2b33d; --gold-soft:#fdf1d7;
+    --red:#c93b3b; --red-soft:#fdecec; --blue:#2b5fc7; --blue-soft:#e7eefc;
+    --shadow:0 1px 2px rgba(14,40,30,.04),0 16px 36px -24px rgba(14,40,30,.28);
+    --dock-bg:rgba(255,255,255,.86); --dock-line:rgba(14,59,46,.12);
+    --radius:20px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0b100e; --card:#151d19; --card2:#1b2620; --ink:#e9f0eb; --muted:#93a69a;
+      --line:#26342c; --mint:#173328; --gold:#f0aa2e; --gold-soft:#33270f;
+      --red:#ff8585; --red-soft:#3a1f1f; --blue:#8db0ff; --blue-soft:#1c2c4d;
+      --shadow:0 1px 2px rgba(0,0,0,.35),0 16px 36px -24px rgba(0,0,0,.8);
+      --dock-bg:rgba(21,29,25,.88); --dock-line:rgba(255,255,255,.12); }
+  }
+  *{box-sizing:border-box}
+  @media (prefers-reduced-motion: reduce){ *{transition:none!important;animation:none!important} }
+  /* each dock item is its own page: the URL hash picks the page (pure CSS,
+     so switching works even if script click handling never runs) */
+  .page{display:none;scroll-margin-top:84px}
+  .page:target{display:block;animation:pageIn .22s ease both}
+  main:not(:has(>.page:target))>#overview{display:block;animation:pageIn .22s ease both}
+  body:has(#users:target) .dock a[href="#users"],
+  body:has(#grant:target) .dock a[href="#grant"],
+  body:has(#exchange:target) .dock a[href="#exchange"],
+  body:has(#ledger:target) .dock a[href="#ledger"],
+  body:has(#settings:target) .dock a[href="#settings"],
+  body:not(:has(.page:target)) .dock a[href="#overview"]{
+    background:linear-gradient(135deg,#175c43,var(--green));color:#fff;
+    box-shadow:0 10px 22px -10px rgba(14,59,46,.8)}
+  body:has(#users:target) .dock a[href="#users"] svg,
+  body:has(#grant:target) .dock a[href="#grant"] svg,
+  body:has(#exchange:target) .dock a[href="#exchange"] svg,
+  body:has(#ledger:target) .dock a[href="#ledger"] svg,
+  body:has(#settings:target) .dock a[href="#settings"] svg,
+  body:not(:has(.page:target)) .dock a[href="#overview"] svg{color:var(--gold2)}
+  .page>*:last-child{margin-bottom:0}
+  @keyframes pageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+    font-size:15px;line-height:1.55;-webkit-tap-highlight-color:transparent}
+  button,input,select{font:inherit;color:inherit}
+  button{cursor:pointer}
+  .num{font-variant-numeric:tabular-nums}
+  h1,h2,h3,p{margin:0}
+  a{color:inherit;text-decoration:none}
+  section{scroll-margin-top:84px}
 
-.tscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -18px;padding:0 18px}
-.tscroll table{min-width:760px}
-button,input,select{min-height:44px}
-.nav a{min-height:44px;display:flex;align-items:center;justify-content:center}
-section{scroll-margin-top:16px}
-@media(max-width:820px){
- html{-webkit-text-size-adjust:100%}
- body{overflow-x:hidden}
- .main{padding:12px 12px calc(96px + env(safe-area-inset-bottom))}
- .cards{grid-template-columns:1fr 1fr;gap:10px}
- .card{padding:14px}.card .v{font-size:24px;word-break:break-all}
- .sec{padding:14px;border-radius:14px}
- .row{gap:8px}.row input,.row button{flex:1 1 auto}
- #search{flex:1 1 100%}
- button{padding:12px 14px;font-size:15px;touch-action:manipulation}
- input,select{font-size:16px;width:auto}
- #gamt,#gnote{flex:1 1 100%!important;width:100%!important}
- #rules label{flex:1 1 100%;display:flex;justify-content:space-between;align-items:center}
- #tierrows .row{flex-wrap:nowrap}#tierrows input{flex:1;min-width:0;width:auto!important}
- .nav{box-shadow:0 -2px 12px rgba(0,0,0,.25);gap:2px}
- .nav a{flex:1 1 0;font-size:12px;padding:10px 1px;border-radius:8px}
- .nav a.on{background:#1d2c47}
- dialog{width:calc(100vw - 24px);max-height:90dvh}
- #login{margin:8vh 12px;padding:22px}
- .bar{height:100px}
- p{word-break:break-word;line-height:1.6}
-}
-@media(max-width:380px){.cards{grid-template-columns:1fr}.nav a{font-size:11px}}
+  /* ---------- top bar ---------- */
+  .topbar{position:sticky;top:0;z-index:40;background:color-mix(in srgb,var(--bg) 82%,transparent);
+    -webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4)}
+  .topbar-in{max-width:1160px;margin:0 auto;padding:14px 22px;display:flex;align-items:center;gap:14px}
+  .brand{display:flex;align-items:center;gap:11px;min-width:0}
+  .brand-mark{width:40px;height:40px;border-radius:13px;flex:none;display:grid;place-items:center;
+    background:linear-gradient(150deg,#175c43,var(--green));color:var(--gold2);
+    font-weight:800;font-size:19px;box-shadow:0 8px 18px -8px rgba(14,59,46,.7)}
+  .brand b{font-size:16.5px;display:block;line-height:1.25;letter-spacing:.01em}
+  .brand span{font-size:12px;color:var(--muted);display:block}
+  .top-right{margin-left:auto;display:flex;align-items:center;gap:9px}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
+    font-size:12.5px;font-weight:600;white-space:nowrap}
+  .pill.demo{background:var(--gold-soft);color:var(--gold);border:1px dashed var(--gold)}
+  .pill.ok{background:var(--mint);color:var(--green2)}
+  @media (prefers-color-scheme: dark){ .pill.ok{color:#7dd8a8} }
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:#22a35f;box-shadow:0 0 0 3px rgba(34,163,95,.18)}
+  .admin{display:flex;align-items:center;gap:9px;padding-left:4px}
+  .avatar{width:37px;height:37px;border-radius:50%;flex:none;display:grid;place-items:center;
+    font-weight:700;font-size:14px;background:var(--green);color:#ffd98a}
+  .admin b{font-size:14px;display:block;line-height:1.25}
+  .admin span{font-size:11.5px;color:var(--muted);display:block}
 
-.lic{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:12px;background:linear-gradient(145deg,#ffc93f,#f5a623);color:#17202a;font-size:20px;flex:none}
-.logo{display:flex;align-items:center;gap:12px}.avatar{margin-left:auto;width:40px;height:40px;border-radius:50%;background:#24365a;color:#ffc93f;display:grid;place-items:center;font-weight:800}
-.pt{font-size:28px;margin:4px 0}.ps{color:#68778a;margin:0 0 10px}.run{display:inline-flex;gap:7px;align-items:center;background:#e6f6ec;color:#12805c;padding:6px 12px;border-radius:99px;font-weight:700;font-size:13px}.run span{width:8px;height:8px;border-radius:50%;background:#16a34a}
-.card .t{display:flex;justify-content:space-between;gap:8px;align-items:center}.badge{white-space:nowrap}.badge.gold{background:#fdf3df;color:#d98a06}.badge.blue{background:#e8f0fe;color:#2563eb}
-.bar{height:150px;align-items:stretch;padding-top:24px}.bar .col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;background:none;min-height:0}
-.bar .col span{position:static;font-weight:700}.bar .fill{width:100%;background:linear-gradient(#ffc93f,#f5a623);border-radius:10px;min-height:8px}.bar .fill.today{background:#2563eb}.bar em{font-style:normal;color:#68778a;font-size:12px}
-.nav a i{font-style:normal;font-size:18px;line-height:1}
-@media(max-width:820px){
- .side{padding:16px}.main{padding-top:16px}.pt{font-size:26px}
- .cards{grid-template-columns:1fr 1fr}.card .v{font-size:26px}
- .tscroll{overflow:visible;margin:0;padding:0}.tscroll table{min-width:0}
- thead{display:none}tbody tr{display:block;background:#f8fafc;border:1px solid #edf0f3;border-radius:14px;padding:12px;margin-top:10px}
- tbody td{display:flex;justify-content:space-between;gap:12px;border:0;padding:5px 0;word-break:break-all}
- tbody td[data-l]::before{content:attr(data-l);color:#68778a;flex:none}
- tbody td:first-child{font-size:16px}.ops{gap:8px}.ops button{flex:1}
- .nav a{flex-direction:column;gap:2px;min-height:52px}.nav a.on{background:#2a2113;color:#ffc93f}
-}
-@media(max-width:380px){.cards{grid-template-columns:1fr 1fr}.card{padding:12px}.card .v{font-size:22px}}
-</style></head><body>
-<div id="login" class="hide"><h2>帧界积分后台</h2>
-<input id="lu" placeholder="管理员账号"><input id="lp" type="password" placeholder="密码">
-<button style="width:100%" onclick="login()">登录</button><p id="le" style="color:#c0392b"></p>
-<div id="setup" class="hide"><h3>首次配置</h3>
-<p style="color:#68778a">都在容器页面设置，存容器 data。NE 地址填内网直连（如 http://192.168.1.10:9999，容器和 NE 都在内网可直连）；容器外网地址是给 NE 页面（用户浏览器）连容器用的，如 https://fb.framebase.top/points。</p>
-<input id="s_ne" placeholder="NE 内网地址 http://192.168.1.10:9999"><input id="s_key" type="password" placeholder="NE 智能体密钥">
-<input id="s_pub" placeholder="容器外网地址 https://fb.framebase.top/points">
-<input id="s_user" placeholder="管理员账号" value="admin"><input id="s_pw" type="password" placeholder="设置管理员密码（至少6位）">
-<button style="width:100%" onclick="setup()">保存并进入后台</button></div></div>
-<div id="app" class="hide">
-<aside class="side"><div class="logo"><span class="lic">分</span><span>帧界积分<small>Points Admin</small></span><span class="avatar">M</span></div>
-<nav class="nav" id="nav"><a href="#overview" class="on"><i>▦</i>概览</a><a href="#users"><i>👤</i>用户</a><a href="#grant"><i>🎁</i>发放</a><a href="#redeem"><i>⇄</i>兑换</a><a href="#ledger"><i>☰</i>流水</a><a href="#rules"><i>🛡</i>规则</a><a href="#config"><i>⚙</i>设置</a></nav>
-<div class="who">master<br>积分管理员 · 独立登录</div></aside>
-<main class="main"><h1 class="pt">积分管理后台</h1><p class="ps">签到 · 小游戏 · 兑换时长 — 仅「非均衡负载」用户参加</p><p class="run"><span></span>容器运行中</p>
-<section id="overview"><div class="cards" id="kpis"></div>
-<div class="sec"><h2>近 7 日签到人数</h2><div class="bar" id="week"></div></div></section>
-<section class="sec" id="users"><h2>用户积分</h2>
-<div class="row"><input id="search" placeholder="搜索用户名…" oninput="loadUsers()">
-<button class="ghost" onclick="location.href='/admin/api/export.csv'">导出 CSV</button></div>
-<div class="tscroll"><table><thead><tr><th>用户</th><th>分组</th><th>当前积分</th><th>连续签到</th><th>累计获得</th><th>累计兑换</th><th>最后签到</th><th>操作</th></tr></thead>
-<tbody id="utbody"></tbody></table></div></section>
-<section class="sec" id="grant"><h2>节日批量发放</h2>
-<div class="row"><input id="gamt" type="number" placeholder="每人积分" style="width:130px">
-<input id="gnote" placeholder="说明，如：中秋快乐" style="flex:1;min-width:160px">
-<button class="ghost" onclick="grant(true)">预览</button><button onclick="grant(false)">确认发放</button></div>
-<p id="gmsg" style="color:#68778a">默认发给全部非均衡负载用户（均衡负载不发），流水带说明。</p></section>
-<section class="sec" id="redeem"><h2>兑换记录</h2><div id="reds"></div></section>
-<section class="sec" id="ledger"><h2>积分流水</h2><div id="leds"></div></section>
-<section class="sec" id="rules"><h2>规则设置</h2>
-<div class="row">
-<label>每日签到 <input id="cfg_checkin" type="number" style="width:90px"> 分</label>
-<label>连续3日奖 <input id="cfg_s3" type="number" style="width:90px"> 分</label>
-<label>连续7日奖 <input id="cfg_s7" type="number" style="width:90px"> 分</label>
+  /* ---------- layout ---------- */
+  .wrap{max-width:1160px;margin:0 auto;padding:10px 22px calc(128px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:22px;box-shadow:var(--shadow)}
+  .card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+  .card-head h2{font-size:17.5px;letter-spacing:.01em}
+  .card-head .desc{color:var(--muted);font-size:13px;margin-top:3px}
+  .tag{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
+  .tag.gold{background:var(--gold-soft);color:var(--gold)}
+  .tag.green{background:var(--mint);color:var(--green2)}
+  .tag.blue{background:var(--blue-soft);color:var(--blue)}
+  .tag.red{background:var(--red-soft);color:var(--red)}
+  .tag.gray{background:var(--card2);color:var(--muted);border:1px solid var(--line)}
+  @media (prefers-color-scheme: dark){ .tag.green{color:#7dd8a8} }
+
+  /* ---------- hero ---------- */
+  .hero{position:relative;overflow:hidden;border-radius:26px;color:#eef6f0;
+    background:radial-gradient(720px 340px at 88% -40%,rgba(242,179,61,.34),transparent 60%),
+               radial-gradient(560px 320px at -10% 120%,rgba(46,160,110,.4),transparent 60%),
+               linear-gradient(135deg,#0c3527,#0e3b2e 55%,#0a2b20);
+    padding:30px 32px 28px;margin-bottom:16px;box-shadow:0 24px 48px -28px rgba(10,43,32,.75)}
+  .hero::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background-image:radial-gradient(rgba(255,255,255,.14) 1px,transparent 1px);
+    background-size:22px 22px;
+    -webkit-mask-image:linear-gradient(105deg,transparent 55%,#000);mask-image:linear-gradient(105deg,transparent 55%,#000)}
+  .hero-grid{position:relative;z-index:1;display:grid;grid-template-columns:1.15fr 1fr;gap:28px;align-items:center}
+  .hero .kicker{font-size:13px;color:#a9cbb8;font-weight:600}
+  .hero h1{font-size:30px;line-height:1.25;margin:6px 0 8px;letter-spacing:.01em}
+  .hero .sub{color:#b9d4c4;font-size:14px;max-width:30em}
+  .pool{margin-top:20px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .pool .label{font-size:13px;color:#a9cbb8}
+  .pool .value{font-size:46px;font-weight:800;line-height:1;color:#fff;letter-spacing:.01em}
+  .pool .value small{font-size:16px;color:var(--gold2);font-weight:700;margin-left:4px}
+  .hero-stats{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+  .hstat{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);
+    border-radius:16px;padding:15px 16px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  .hstat .label{font-size:12.5px;color:#a9cbb8;display:flex;justify-content:space-between;gap:6px;align-items:center}
+  .hstat .value{font-size:26px;font-weight:800;margin-top:4px;line-height:1.2;color:#fff}
+  .hstat .value small{font-size:13px;font-weight:600;color:#a9cbb8}
+  .hstat .hint{font-size:12px;color:#9dbfa9;margin-top:3px}
+  .hstat .hint b{color:var(--gold2)}
+  .bar{height:7px;border-radius:99px;background:rgba(255,255,255,.16);margin-top:10px;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--gold2),#e09a10)}
+
+  /* ---------- grids ---------- */
+  .grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-bottom:16px}
+  .grid2b{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+  .stack{margin-bottom:16px}
+
+  /* chart */
+  .chart{display:flex;align-items:flex-end;gap:12px;height:132px;padding-top:6px}
+  .chart .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;height:100%;justify-content:flex-end;min-width:0}
+  .chart .col i{width:100%;max-width:46px;border-radius:9px 9px 4px 4px;display:block;
+    background:linear-gradient(180deg,#2e9e6b,#17714a)}
+  .chart .col.today i{background:linear-gradient(180deg,var(--gold2),#dd9410)}
+  .chart .col span{font-size:12px;color:var(--muted)}
+  .chart .col b{font-size:13px}
+
+  /* rules */
+  .rules{display:flex;flex-direction:column}
+  .rule{display:flex;gap:14px;align-items:center;padding:13px 2px;border-bottom:1px solid var(--line)}
+  .rule:last-child{border-bottom:none;padding-bottom:2px}
+  .rule:first-child{padding-top:2px}
+  .rule .pts{flex:none;width:58px;text-align:center;font-weight:800;font-size:16px;color:var(--gold);
+    background:var(--gold-soft);border-radius:11px;padding:8px 0}
+  .rule p{font-size:14.5px;font-weight:600}
+  .rule p span{color:var(--muted);display:block;font-size:12.5px;font-weight:400}
+
+  /* eligibility segmented bar */
+  .segbar{display:flex;height:44px;border-radius:14px;overflow:hidden;gap:3px}
+  .segbar div{display:flex;align-items:center;justify-content:center;color:#fff;
+    font-weight:800;font-size:15px;min-width:0;white-space:nowrap;overflow:hidden}
+  .segbar .s-yes{background:linear-gradient(135deg,#1d7a52,#14532d)}
+  .segbar .s-vip{background:#9db3a8}
+  .segbar .s-girl{background:#c4cfc8;color:#5b6d62}
+  .segbar .s-na{background:#dde5de;color:#7c8c82}
+  @media (prefers-color-scheme: dark){
+    .segbar .s-vip{background:#4c6156}.segbar .s-girl{background:#39473f;color:#a9bcb0}
+    .segbar .s-na{background:#2b3830;color:#93a69a} }
+  .seg-legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:13px;font-size:13.5px;color:var(--muted)}
+  .seg-legend b{color:var(--ink)}
+  .seg-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+  .seg-legend .yes{color:var(--green2);font-weight:700}
+  @media (prefers-color-scheme: dark){ .seg-legend .yes{color:#7dd8a8} }
+
+  /* ---------- users ---------- */
+  .toolbar{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+  .search{position:relative;flex:1;min-width:200px}
+  .search input{width:100%;padding:11px 39px 11px 14px;border:1px solid var(--line);
+    border-radius:12px;background:var(--card2);min-height:44px}
+  .search svg{position:absolute;right:13px;left:auto;pointer-events:none;top:50%;transform:translateY(-50%);color:var(--muted)}
+  select,input[type=number],input[type=text],input[type=url],input[type=password]{border:1px solid var(--line);border-radius:12px;
+    background:var(--card2);padding:11px 13px;min-height:44px}
+  input:focus,select:focus{outline:2px solid #2e9e6b;outline-offset:1px;border-color:transparent}
+  .tbl-head,.tbl-row{display:grid;grid-template-columns:1.55fr .95fr .85fr .8fr .85fr .85fr .95fr 1.3fr;gap:10px;align-items:center}
+  .tbl-head{font-size:12.5px;color:var(--muted);font-weight:600;padding:8px 12px}
+  .tbl-row{padding:13px 12px;border-top:1px solid var(--line);border-radius:4px}
+  .tbl-row:hover{background:var(--card2)}
+  .who{display:flex;align-items:center;gap:11px;min-width:0}
+  .who .avatar{width:38px;height:38px;font-size:14px;color:#fff}
+  .who b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .who span{font-size:12px;color:var(--muted);white-space:nowrap}
+  .who span .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#22a35f;margin-right:5px}
+  .who span .dot.off{background:#b9c4bc}
+  .pts-cell{font-weight:800;font-size:17px;color:var(--gold)}
+  .cell{font-size:14px}
+  .cell small{display:none}
+  .row-actions{display:flex;gap:7px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);
+    background:var(--card);border-radius:11px;padding:9px 15px;font-size:13.5px;font-weight:600;
+    min-height:40px;white-space:nowrap;transition:filter .15s,transform .1s}
+  .btn:hover{filter:brightness(.97)}
+  .btn:active{transform:scale(.98)}
+  .btn.primary{background:linear-gradient(135deg,#e8a41c,#cf8608);border-color:transparent;color:#fff;
+    box-shadow:0 8px 18px -10px rgba(207,134,8,.8)}
+  .btn.green{background:var(--green);border-color:var(--green);color:#fff}
+  .btn.red{background:#d64545;border-color:#d64545;color:#fff}
+  .btn.ghost{background:transparent}
+  .btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+  .empty{padding:32px;text-align:center;color:var(--muted)}
+  .tbl-foot{padding-top:13px;color:var(--muted);font-size:12.5px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+
+  /* ---------- forms ---------- */
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:7px}
+  .field label span{color:var(--muted);font-weight:400}
+  .field input,.field select{width:100%}
+  .quick{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}
+  .quick button{border:1px solid var(--line);background:var(--card2);border-radius:999px;
+    padding:7px 15px;font-size:13px;font-weight:600;min-height:38px}
+  .quick button:hover{border-color:var(--gold);color:var(--gold)}
+  .preview{background:var(--gold-soft);border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);
+    border-radius:14px;padding:14px 16px;font-size:14px;margin:15px 0}
+  .preview b{color:var(--gold)}
+  .preview .row{display:flex;justify-content:space-between;gap:10px;padding:2.5px 0}
+  .preview.red{background:var(--red-soft);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
+  .preview.red b{color:var(--red)}
+  .full{width:100%;padding:13px;font-size:15px;border-radius:13px;min-height:50px}
+  .packet-list{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+  .packet-list span{background:var(--card);color:var(--red);font-weight:700;font-size:13px;
+    padding:5px 12px;border-radius:999px;border:1px solid color-mix(in srgb,var(--red) 30%,transparent)}
+
+  /* quiz */
+  .quiz-q{font-size:17px;font-weight:700;margin-bottom:14px}
+  .quiz-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .quiz-opts button{text-align:left;border:1px solid var(--line);background:var(--card2);
+    border-radius:13px;padding:14px 16px;font-size:14.5px;min-height:52px;transition:border-color .15s}
+  .quiz-opts button:hover{border-color:#2e9e6b}
+  .quiz-opts button.right{background:var(--mint);border-color:#2e9e6b;color:var(--green2);font-weight:700}
+  .quiz-opts button.wrong{background:var(--red-soft);border-color:var(--red);color:var(--red);font-weight:700}
+  @media (prefers-color-scheme: dark){ .quiz-opts button.right{color:#7dd8a8} }
+  .quiz-feedback{margin-top:13px;font-size:13.5px;min-height:22px;color:var(--muted)}
+
+  /* exchange */
+  .tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:18px}
+  .tier{border:1px solid var(--line);border-radius:16px;padding:16px 12px;text-align:center;background:var(--card2)}
+  .tier.hot{background:linear-gradient(150deg,#0e3b2e,#14532d);border-color:transparent;color:#eef6f0}
+  .tier b{font-size:21px;color:var(--gold);display:block}
+  .tier.hot b{color:var(--gold2)}
+  .tier span{font-size:12.5px;color:var(--muted)}
+  .tier.hot span{color:#a9cbb8}
+  .tier em{display:block;font-style:normal;font-weight:800;font-size:17px;margin-top:3px}
+  .tier .per{display:block;font-size:11.5px;margin-top:5px;color:var(--muted)}
+  .tier.hot .per{color:#a9cbb8}
+  .ex-head,.ex-row{display:grid;grid-template-columns:1.3fr .9fr .8fr 1.9fr .9fr;gap:10px;align-items:center}
+  .ex-head{font-size:12.5px;color:var(--muted);font-weight:600;padding:8px 10px}
+  .ex-row{padding:12px 10px;border-top:1px solid var(--line);font-size:14px}
+  .expiry{color:var(--muted);font-size:13.5px}
+  .expiry b{color:var(--ink)}
+  .expiry .arrow{color:#2e9e6b;font-weight:800;padding:0 5px}
+
+  /* ledger */
+  .ledger{display:flex;flex-direction:column}
+  .led-row{display:flex;align-items:center;gap:13px;padding:12px 6px;border-top:1px solid var(--line)}
+  .led-row:first-child{border-top:none}
+  .led-main{flex:1;min-width:0}
+  .led-main b{font-size:14px}
+  .led-main p{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .led-amt{font-weight:800;font-size:16px;white-space:nowrap}
+  .led-amt.plus{color:#178a54} .led-amt.minus{color:var(--red)}
+  @media (prefers-color-scheme: dark){ .led-amt.plus{color:#4ade80} }
+  .led-time{font-size:12px;color:var(--muted);white-space:nowrap;text-align:right}
+  .filter-chip{display:none;align-items:center;gap:8px;background:var(--blue-soft);color:var(--blue);
+    border-radius:999px;padding:6px 7px 6px 14px;font-size:13px;font-weight:600}
+  .filter-chip.show{display:inline-flex}
+  .filter-chip button{border:none;background:var(--card);color:var(--blue);border-radius:50%;
+    width:24px;height:24px;font-weight:800;line-height:1}
+
+  /* settings */
+  .flow{display:flex;flex-direction:column;gap:10px}
+  .flow-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card2);
+    border:1px solid var(--line);border-radius:14px;padding:13px 15px;font-size:14px}
+  .flow-row .node{font-weight:700;background:var(--card);border:1px solid var(--line);
+    border-radius:10px;padding:6px 12px;white-space:nowrap}
+  .flow-row .arrow{color:#2e9e6b;font-weight:800;white-space:nowrap}
+  .flow-row .note{color:var(--muted);font-size:13px}
+  .field .hint{color:var(--muted);font-size:12.5px;margin-top:7px;line-height:1.65}
+  .input-row{display:flex;gap:8px}
+  .input-row input{flex:1;min-width:0}
+  .input-row .btn{flex:none}
+  .conn-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    border-top:1px solid var(--line);padding-top:15px;margin-top:4px}
+  .conn-foot .use{color:var(--muted);font-size:13px}
+  .save-bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .save-bar .desc{flex:1;min-width:220px;color:var(--muted);font-size:13.5px;line-height:1.7}
+  .save-bar .desc b{color:var(--ink)}
+  .save-actions{display:flex;gap:10px;margin-left:auto;flex:none}
+  .save-actions .btn{white-space:nowrap;padding:13px 24px;min-height:52px;border-radius:14px;
+    font-size:15px;font-weight:700;gap:8px}
+  .save-actions .btn svg{flex:none}
+  .save-actions .btn.test{background:var(--card2);border-color:var(--line);color:var(--green2)}
+  .save-actions .btn.test:hover{border-color:#2e9e6b;filter:none}
+  @media (prefers-color-scheme: dark){ .save-actions .btn.test{color:#7dd8a8} }
+
+  .foot-note{color:var(--muted);font-size:12.5px;text-align:center;margin-top:24px;line-height:1.85}
+
+  /* ---------- floating dock (desktop + mobile, same) ---------- */
+  .dock{position:fixed;left:50%;transform:translateX(-50%);z-index:50;
+    bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    display:flex;gap:4px;padding:7px;border-radius:26px;
+    background:var(--dock-bg);border:1px solid var(--dock-line);
+    -webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);
+    pointer-events:auto;box-shadow:0 22px 48px -18px rgba(10,43,32,.5),0 4px 14px -6px rgba(10,43,32,.25)}
+  .dock a{display:flex;align-items:center;gap:8px;padding:11px 20px;border-radius:19px;
+    font-size:14.5px;font-weight:600;color:var(--muted);white-space:nowrap;cursor:pointer;
+    touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+    transition:background .2s,color .2s;min-height:48px}
+  .dock a svg{flex:none}
+  .dock a:hover{color:var(--ink);background:var(--card2)}
+  .dock a.active{background:linear-gradient(135deg,#175c43,var(--green));color:#fff;
+    box-shadow:0 10px 22px -10px rgba(14,59,46,.8)}
+  .dock a.active svg{color:var(--gold2)}
+
+  /* modal + toast */
+  .overlay{position:fixed;inset:0;background:rgba(8,20,15,.55);display:none;place-items:center;padding:18px;z-index:60;
+    -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+  .overlay.show{display:grid}
+  .modal{background:var(--card);border-radius:22px;width:100%;max-width:440px;padding:24px;
+    box-shadow:0 28px 64px -22px rgba(0,0,0,.5)}
+  .modal h3{font-size:18.5px;margin-bottom:4px}
+  .modal .desc{color:var(--muted);font-size:13.5px;margin-bottom:17px}
+  .modal-actions{display:flex;gap:9px;margin-top:17px}
+  .modal-actions .btn{flex:1;padding:13px;min-height:50px;border-radius:13px;font-size:15px}
+  .toast{position:fixed;left:50%;z-index:70;
+    bottom:calc(104px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    transform:translate(-50%,16px);background:var(--green);color:#fff;padding:14px 22px;border-radius:15px;
+    font-size:14px;font-weight:600;transition:transform .3s,opacity .3s,visibility .3s;
+    opacity:0;visibility:hidden;pointer-events:none;max-width:92vw;text-align:center;
+    box-shadow:0 18px 40px -14px rgba(10,43,32,.65)}
+  .toast.show{transform:translate(-50%,0);opacity:1;visibility:visible;pointer-events:auto}
+  .toast b{color:var(--gold2)}
+
+  @media (max-width:960px){
+    .hero-grid{grid-template-columns:1fr;gap:22px}
+    .grid2,.grid2b{grid-template-columns:1fr}
+    .tiers{grid-template-columns:repeat(2,1fr)}
+  }
+
+  /* ---------- mobile ---------- */
+  @media (max-width:720px){
+    html,body{overflow-x:clip}
+    body{font-size:14.5px}
+    section{scroll-margin-top:72px}
+    .page{scroll-margin-top:72px}
+    .topbar-in{padding:11px 14px;gap:10px}
+    .brand-mark{width:35px;height:35px;border-radius:11px;font-size:16px}
+    .brand b{font-size:15px}
+    .brand span{display:none}
+    .pill.demo{display:none}
+    .pill{font-size:12px;padding:5px 10px}
+    .admin>div:last-child{display:none}
+    .avatar{width:34px;height:34px}
+
+    .wrap{padding:6px 12px calc(122px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+    .hero{border-radius:22px;padding:22px 18px 18px;margin-bottom:12px}
+    .hero h1{font-size:23px}
+    .hero .sub{font-size:13.5px}
+    .pool{margin-top:16px}
+    .pool .value{font-size:37px}
+    .hero-stats{gap:9px}
+    .hstat{padding:13px 13px;border-radius:14px}
+    .hstat .value{font-size:21px}
+    .hstat .label{font-size:11.5px}
+    .hstat .hint{font-size:11.5px}
+
+    .card{padding:17px 15px;border-radius:18px}
+    .grid2,.grid2b{gap:12px;margin-bottom:12px}
+    .stack{margin-bottom:12px}
+    .card-head{margin-bottom:13px}
+    .card-head h2{font-size:16.5px}
+    .card-head .desc{font-size:12.5px}
+    .chart{gap:7px;height:112px}
+    .chart .col i{max-width:36px}
+    .segbar{height:40px}
+    .segbar div{font-size:13.5px}
+    .segbar .s-girl,.segbar .s-na{font-size:0}
+    .seg-legend{gap:6px 16px;font-size:12.5px}
+
+    .toolbar{flex-direction:column;align-items:stretch;width:100%}
+    .search{min-width:0}
+    .search input,select,input[type=number],input[type=text],input[type=url],input[type=password]{font-size:16px;min-height:50px}
+    .flow-row{gap:7px;padding:12px;font-size:13.5px}
+    .flow-row .note{flex-basis:100%}
+    .save-bar{gap:14px}
+    .save-bar .desc{flex-basis:100%;min-width:0}
+    .save-actions{width:100%;margin-left:0}
+    .save-actions .btn{flex:1;padding:13px 8px;min-height:54px}
+    .conn-foot{flex-direction:column;align-items:stretch;gap:11px}
+    .conn-foot .btn{width:100%;min-height:50px;white-space:nowrap;border-radius:13px;font-size:14.5px}
+    .toolbar select{width:100%}
+
+    /* user list -> cards */
+    .tbl-head{display:none}
+    .tbl-row{grid-template-columns:1fr 1fr 1fr;gap:10px;
+      background:var(--card2);border:1px solid var(--line);border-radius:16px;
+      padding:15px;margin-bottom:10px}
+    .tbl-row:hover{background:var(--card2)}
+    .tbl-row .who{grid-column:1/3;grid-row:1}
+    .tbl-row .who .avatar{width:40px;height:40px}
+    .tbl-row .who b{font-size:15px}
+    .tbl-row>div:nth-child(2){grid-column:1/3;grid-row:2;align-self:center}
+    .tbl-row .pts-cell{grid-column:3;grid-row:1;text-align:right;font-size:22px;line-height:1.25;align-self:center}
+    .tbl-row .cell small{display:block;color:var(--muted);font-size:11px;font-weight:500;margin-bottom:1px}
+    .tbl-row .pts-cell small{text-align:right}
+    .tbl-row>div:nth-child(4){grid-column:1;grid-row:3}
+    .tbl-row>div:nth-child(5){grid-column:2;grid-row:3}
+    .tbl-row>div:nth-child(6){grid-column:3;grid-row:3}
+    .tbl-row>div:nth-child(7){grid-column:3;grid-row:2;text-align:right;align-self:center;font-size:12.5px;color:var(--muted)}
+    .tbl-row>div:nth-child(7) small{display:none}
+    .tbl-row .cell{font-size:13.5px;min-width:0}
+    .tbl-row .row-actions{grid-column:1/-1;grid-row:4;gap:9px;flex-wrap:nowrap}
+    .tbl-row .row-actions .btn{flex:1;min-height:48px;font-size:14px;border-radius:12px}
+    .tbl-foot{flex-direction:column;gap:3px}
+
+    .btn{min-height:46px}
+    .full{min-height:52px}
+    .quick button{min-height:42px;padding:8px 16px}
+    .quiz-opts{grid-template-columns:1fr;gap:8px}
+    .quiz-opts button{min-height:52px}
+    .tiers{gap:9px}
+    .tier{padding:14px 8px}
+
+    .ex-head{display:none}
+    .ex-row{grid-template-columns:1fr auto auto;gap:6px 14px;
+      background:var(--card2);border:1px solid var(--line);border-radius:15px;
+      padding:13px 14px;margin-bottom:9px}
+    .ex-row .expiry{grid-column:1/3;font-size:13px}
+    .ex-row>div:nth-child(5){grid-column:3;text-align:right}
+
+    .led-row{display:grid;grid-template-columns:auto 1fr auto;gap:3px 11px;padding:12px 2px}
+    .led-row .tag{grid-row:1/3;align-self:center}
+    .led-main p{white-space:normal}
+    .led-time{display:block;grid-column:2;grid-row:2;text-align:left}
+
+    /* dock: full-width floating pill, icon over label */
+    .dock{left:12px;right:12px;transform:none;justify-content:space-between;
+      bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+      padding:7px;border-radius:24px}
+    .dock a{flex:1;flex-direction:column;gap:3px;padding:8px 2px 7px;min-height:56px;
+      border-radius:17px;font-size:11.5px;justify-content:center}
+    .dock a svg{width:22px;height:22px}
+
+    .overlay{place-items:end stretch;padding:0}
+    .modal{max-width:none;border-radius:22px 22px 0 0;padding:14px 18px
+      calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+      max-height:92dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+    .modal::before{content:"";display:block;width:42px;height:4.5px;border-radius:99px;
+      background:var(--line);margin:0 auto 15px}
+    .toast{width:calc(100vw - 28px);max-width:430px;
+      bottom:calc(96px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+    .foot-note{font-size:12px}
+  }
+  @media (max-width:380px){
+    .hero-stats{grid-template-columns:1fr 1fr}
+    .hstat .value{font-size:19px}
+    .dock a{font-size:11px}
+  }
+
+  .login-overlay{position:fixed;inset:0;z-index:200;background:rgba(8,30,20,.55);backdrop-filter:blur(6px);display:none;place-items:center;padding:16px}
+  .login-overlay.show{display:grid}.login-card{background:var(--card);color:var(--ink);border-radius:22px;padding:26px;width:min(440px,100%);max-height:92dvh;overflow:auto;box-shadow:0 24px 60px rgba(0,0,0,.3)}
+  .login-card h2{margin:0 0 6px}.login-card .field{margin-top:12px}.login-err{color:#c0392b;min-height:20px}
+  .tbl-row.grey{opacity:.55;filter:grayscale(1)} button:disabled{opacity:.55;cursor:not-allowed}
+</style>
+</head>
+<body>
+
+
+<div class="login-overlay" id="loginOverlay"><div class="login-card">
+<h2>帧界积分后台</h2><p class="desc" id="loginDesc">管理员登录</p>
+<div id="loginForm">
+<div class="field"><label for="loginUser">管理员账号</label><input id="loginUser" autocomplete="username"></div>
+<div class="field"><label for="loginPw">密码</label><input id="loginPw" type="password" autocomplete="current-password"></div>
+<p class="login-err" id="loginErr"></p><button class="btn primary full" id="loginBtn" type="button">登录</button></div>
+<div id="setupForm" hidden>
+<p class="hint">首次配置都在容器页面填写，存容器 data。NE/NF 填内网地址直连；容器外网地址给 NE 页面（用户浏览器）连容器用。</p>
+<div class="field"><label for="sNe">NE 内网地址</label><input id="sNe" placeholder="http://192.168.1.10:端口"></div>
+<div class="field"><label for="sNeKey">NE 智能体密钥</label><input id="sNeKey" type="password"></div>
+<div class="field"><label for="sNf">NF 内网地址</label><input id="sNf" placeholder="http://192.168.1.10:端口"></div>
+<div class="field"><label for="sNfKey">NF 密钥</label><input id="sNfKey" type="password"></div>
+<div class="field"><label for="sPub">容器外网地址</label><input id="sPub" placeholder="https://fb.framebase.top/points"></div>
+<div class="field"><label for="sUser">管理员账号</label><input id="sUser" value="admin"></div>
+<div class="field"><label for="sPw">设置管理员密码（至少6位）</label><input id="sPw" type="password"></div>
+<p class="login-err" id="setupErr"></p><button class="btn primary full" id="setupBtn" type="button">保存并进入后台</button></div>
+</div></div>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="brand-mark">分</div>
+      <div><b>帧界积分后台</b><span>Points Admin · 自有容器</span></div>
+    </div>
+    <div class="top-right">
+      
+      <span class="pill ok"><span class="dot"></span>容器运行中</span>
+      <div class="admin">
+        <div class="avatar">M</div>
+        <div><b>master</b><span>积分管理员</span></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- 概览页 -->
+  <div class="page" id="overview" data-page="overview">
+  <section class="hero">
+    <div class="hero-grid">
+      <div>
+        <p class="kicker">签到 · 红包 · 猜题 · 兑换时长</p>
+        <h1>均衡负载用户<br>灰色不可签到</h1>
+        <p class="sub">积分账本在自有容器里，与 NextEmby 分开：NE 管用户与到期，这里管积分。兑换时直接延长到期日，不发卡密。</p>
+        <div class="pool">
+          <span class="label">总积分池<br>（未兑换）</span>
+          <span class="value num" id="kpiPool">—</span>
+        </div>
+      </div>
+      <div class="hero-stats">
+        <div class="hstat">
+          <div class="label">可签到用户</div>
+          <div class="value num" id="kpiEligible">—</div>
+          <div class="hint" id="kpiEligibleHint">加载中…</div>
+        </div>
+        <div class="hstat">
+          <div class="label">今日签到 <span id="kpiCheckinPts">每日 +10</span></div>
+          <div class="value num" id="kpiToday">—</div>
+          <div class="bar"><i id="kpiTodayBar" style="width:0%"></i></div>
+          <div class="hint" id="kpiTodayHint">加载中…</div>
+        </div>
+        <div class="hstat">
+          <div class="label">今日兑换</div>
+          <div class="value num" id="kpiRedeemToday">—</div>
+          <div class="hint">直接延长到期日</div>
+        </div>
+        <div class="hstat">
+          <div class="label">累计兑换</div>
+          <div class="value num" id="kpiRedeemTotal">—</div>
+          <div class="hint" id="kpiRedeemTotalHint">加载中…</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <div class="card-head">
+        <div><h2>近 7 日签到人数</h2><p class="desc">可签到用户 · 每日签到 +10 分</p></div>
+        <span class="tag green" id="chartToday">今日 — 人</span>
+      </div>
+      <div class="chart" id="chart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div><h2>签到规则</h2><p class="desc">积分页入口，规则在设置页修改</p></div>
+      </div>
+      <div class="rules">
+        <div class="rule"><div class="pts num" id="ruleCheckin">+10</div><p>每日签到<span>每天一次，凌晨重置</span></p></div>
+        <div class="rule"><div class="pts num" id="ruleS3">+10</div><p>连续签到 3 天奖励<span>达成当天额外发放</span></p></div>
+        <div class="rule"><div class="pts num" id="ruleS7">+20</div><p>连续签到 7 天奖励<span>与 3 天奖励不叠加，取 7 天档</span></p></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card stack">
+    <div class="card-head">
+      <div><h2>签到资格（按 NE 真实分组）</h2>
+      <p class="desc">分组名直接读 NE；均衡负载用户能看到积分页，但灰色无法点击，其余可签到。积分保留不清零。</p></div>
+    </div>
+    <div class="segbar" id="segbar"></div>
+    <div class="seg-legend" id="segLegend"></div>
+  </section>
+  </div>
+
+  <!-- 用户页 -->
+  <div class="page" id="users" data-page="users">
+  <section class="card stack">
+    <div class="card-head">
+      <div><h2>用户积分</h2><p class="desc">全部 NE 用户，均衡负载灰色显示；可搜索、排序、调整积分</p></div>
+      <div class="toolbar">
+        <div class="search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="text" id="searchInput" placeholder="搜索用户名…" aria-label="搜索用户名">
+        </div>
+        <select id="sortSelect" aria-label="排序方式">
+          <option value="pts-desc">积分：高 → 低</option>
+          <option value="pts-asc">积分：低 → 高</option>
+          <option value="streak-desc">连续签到天数</option>
+          <option value="earned-desc">累计获得</option>
+        </select>
+        <button class="btn" type="button" onclick="location.href='/admin/api/export.csv'">导出 CSV</button>
+      </div>
+    </div>
+    <div class="tbl-head">
+      <div>用户</div><div>分组 template</div><div>当前积分</div><div>连续签到</div>
+      <div>累计获得</div><div>累计兑换</div><div>最后签到</div><div>操作</div>
+    </div>
+    <div id="userList"></div>
+    <div class="tbl-foot">
+      <span id="userCount"></span>
+      <span>调整积分会写入流水，用户在账户页可见说明</span>
+    </div>
+  </section>
+  </div>
+
+  <!-- 发放页 -->
+  <div class="page" id="grant" data-page="grant">
+  <div class="grid2b">
+    <section class="card">
+      <div class="card-head">
+        <div><h2>节日批量发放</h2><p class="desc">一次性发给全部可签到用户（按 NE 分组/线路判定），可带说明</p></div>
+        <span class="tag gold">全员发放</span>
+      </div>
+      <div class="field">
+        <label for="grantPts">每人积分</label>
+        <input type="number" id="grantPts" value="50" min="1" step="1">
+        <div class="quick">
+          <button type="button" data-grant="10">+10</button>
+          <button type="button" data-grant="50">+50</button>
+          <button type="button" data-grant="100">+100</button>
+          <button type="button" data-grant="200">+200</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="grantNote">发放说明 <span>（显示在用户流水里）</span></label>
+        <input type="text" id="grantNote" placeholder="如：节日快乐，帧界影视送积分" maxlength="40">
+      </div>
+      <div class="field">
+        <label for="grantScope">发放范围</label>
+        <select id="grantScope">
+          <option value="eligible" id="grantScopeOpt">全部可签到用户</option>
+        </select>
+      </div>
+      <div class="preview" id="grantPreview"></div>
+      <button class="btn primary full" id="grantBtn">确认发放</button>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div><h2>群红包</h2><p class="desc">由 NE 机器人 Bot 发到 Telegram 群；接入前这里仅预览随机分配</p></div>
+        <span class="tag red">NE 机器人待接入</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
+        <div class="field"><label for="packetTotal">总积分</label>
+          <input type="number" id="packetTotal" value="500" min="1" step="1"></div>
+        <div class="field"><label for="packetCount">红包个数</label>
+          <input type="number" id="packetCount" value="10" min="1" max="44" step="1"></div>
+      </div>
+      <div class="field">
+        <label for="packetNote">红包说明</label>
+        <input type="text" id="packetNote" value="周末观影红包，手慢无" maxlength="40">
+      </div>
+      <div class="preview red" id="packetPreview"></div>
+      <div style="display:flex;gap:9px">
+        <button class="btn ghost" id="packetShuffle" style="flex:1;padding:12px;min-height:50px;border-radius:13px">重新随机预览</button>
+        <button class="btn red" id="packetBtn" disabled title="NE 机器人接入后启用" style="flex:1.4;padding:12px;min-height:50px;border-radius:13px">发到群里（待接入）</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="card stack">
+    <div class="card-head">
+      <div><h2>每日猜题</h2><p class="desc">NE 机器人群活动，积分记入容器</p></div>
+      <span class="tag blue">NE 机器人</span>
+    </div>
+    <p class="quiz-q">群猜谜由 NE 机器人 Bot 发起，答对积分记入本容器账本；接入前不在后台直接发题。</p>
+  </section>
+  </div>
+
+  <!-- 兑换页 -->
+  <div class="page" id="exchange" data-page="exchange">
+  <section class="card stack">
+    <div class="card-head">
+      <div><h2>兑换记录</h2><p class="desc">积分直接延长到期日，不发卡密，防倒卖</p></div>
+      <span class="tag green">自动延时</span>
+    </div>
+    <div class="tiers" id="tiers"></div>
+    <div class="ex-head"><div>用户</div><div>花费积分</div><div>延长</div><div>到期日变化</div><div>时间</div></div>
+    <div id="exchangeList"></div>
+  </section>
+  </div>
+
+  <!-- 流水页 -->
+  <div class="page" id="ledger" data-page="ledger">
+  <section class="card">
+    <div class="card-head">
+      <div><h2>积分流水</h2><p class="desc">每一笔增减都有记录，管理员调整带说明</p></div>
+      <span class="filter-chip" id="ledgerFilter"></span>
+    </div>
+    <div class="ledger" id="ledgerList"></div>
+  </section>
+  </div>
+
+  <!-- 设置页 -->
+  <div class="page" id="settings" data-page="settings">
+  <section class="card stack">
+    <div class="card-head">
+      <div><h2>连接设置 · 都在本容器里填</h2>
+      <p class="desc">NE、NF 的地址和密钥直接在这里设置，保存到容器配置，不用改代码、不用改环境变量。</p></div>
+      <span class="tag green">容器内设置</span>
+    </div>
+    <div class="flow">
+      <div class="flow-row">
+        <span class="node">本容器</span><span class="arrow">── 内网直连 ──▶</span>
+        <span class="node">NE</span><span class="node">NF</span>
+        <span class="note">都在家里内网，填内网地址就行，不用代理、不用填外网域名。</span>
+      </div>
+      <div class="flow-row">
+        <span class="node">用户浏览器（NE 用户中心页）</span><span class="arrow">── 外网地址（反代）──▶</span>
+        <span class="node">本容器</span>
+        <span class="note">页面在用户手机/电脑上打开，在外网，所以连容器必须用外网地址。</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid2b">
+    <section class="card">
+      <div class="card-head">
+        <div><h2>NextEmby（NE）</h2><p class="desc">查用户与到期时间，兑换时延长到期日</p></div>
+        <span class="tag gold" id="neStatus">待填写</span>
+      </div>
+      <div class="field">
+        <label for="neUrl">NE 内网地址</label>
+        <input type="url" id="neUrl" placeholder="如 http://192.168.1.10:端口" autocomplete="off" spellcheck="false">
+        <p class="hint">填 NE 容器的内网地址（内网 IP 或容器名 + 端口）。与本容器同在内网，直接连，不走代理。</p>
+      </div>
+      <div class="field">
+        <label for="neKey">NE 密钥</label>
+        <div class="input-row">
+          <input type="password" id="neKey" placeholder="在 NE 后台生成的密钥" autocomplete="off" spellcheck="false">
+          <button class="btn" type="button" data-show="neKey">显示</button>
+        </div>
+        <p class="hint">只保存在本容器里，不要写进 NE 用户中心页面，用户看不到。</p>
+      </div>
+      <div class="conn-foot">
+        <span class="use">用途：用户、到期、兑换延时</span>
+        <button class="btn green" type="button" data-test="ne">测试连接</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div><h2>NextFind（NF）</h2><p class="desc">供容器调用 NF 接口查片、查资源</p></div>
+        <span class="tag gold" id="nfStatus">待填写</span>
+      </div>
+      <div class="field">
+        <label for="nfUrl">NF 内网地址</label>
+        <input type="url" id="nfUrl" placeholder="如 http://192.168.1.10:端口" autocomplete="off" spellcheck="false">
+        <p class="hint">填 NF 容器的内网地址（内网 IP 或容器名 + 端口）。与本容器同在内网，直接连，不走代理。</p>
+      </div>
+      <div class="field">
+        <label for="nfKey">NF 密钥</label>
+        <div class="input-row">
+          <input type="password" id="nfKey" placeholder="NF 智能体接口密钥" autocomplete="off" spellcheck="false">
+          <button class="btn" type="button" data-show="nfKey">显示</button>
+        </div>
+        <p class="hint">只保存在本容器里，不要写进任何用户能打开的页面。</p>
+      </div>
+      <div class="conn-foot">
+        <span class="use">用途：查片、查资源等 NF 接口</span>
+        <button class="btn green" type="button" data-test="nf">测试连接</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid2b">
+    <section class="card">
+      <div class="card-head">
+        <div><h2>本容器外网地址（反代）</h2><p class="desc">给 NE 用户中心页面连本容器读积分用</p></div>
+        <span class="tag gold" id="publicStatus">待填写</span>
+      </div>
+      <div class="field">
+        <label for="publicUrl">外网地址</label>
+        <input type="url" id="publicUrl" placeholder="如 https://points.example.com" autocomplete="off" spellcheck="false">
+        <p class="hint">先在反代（或路由器端口映射）里把一个外网域名指向本容器端口，再把该域名填到这里，并把同一地址写进 NE 页面代码。这一项是给用户浏览器用的，不是容器连 NE / NF 用的。</p>
+      </div>
+      <div class="conn-foot">
+        <span class="use">用途：NE 页面在外网读积分、签到</span>
+        <button class="btn green" type="button" data-test="public">测试外网可达</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div><h2>群活动说明</h2><p class="desc">红包、猜谜走 NE 机器人 Bot</p></div>
+        <span class="tag blue">无需填写</span>
+      </div>
+      <div class="rules">
+        <div class="rule"><p>群里发放<span>红包、猜谜由 NE 机器人 Bot 在 Telegram 群里发</span></p></div>
+        <div class="rule"><p>积分记账<span>谁领了多少，记在本容器的积分账本里</span></p></div>
+        <div class="rule"><p>这里不用填 Bot Token<span>机器人用 NE 现有的，不再单独建一个</span></p></div>
+      </div>
+    </section>
+  </div>
+
+
+  <div class="grid2b">
+    <section class="card">
+      <div class="card-head"><div><h2>积分规则</h2><p class="desc">签到、连签奖励与兑换档位，保存立即生效</p></div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:11px">
+        <div class="field"><label for="cfgCheckin">每日签到</label><input type="number" id="cfgCheckin" min="0"></div>
+        <div class="field"><label for="cfgS3">连续3日奖</label><input type="number" id="cfgS3" min="0"></div>
+        <div class="field"><label for="cfgS7">连续7日奖</label><input type="number" id="cfgS7" min="0"></div>
+      </div>
+      <div class="field"><label>兑换档位（积分 ↔ 天数）</label><div id="tierRows"></div></div>
+      <div class="conn-foot"><button class="btn" type="button" id="addTierBtn">+ 增加档位</button>
+      <button class="btn green" type="button" id="saveRulesBtn">保存规则</button></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><div><h2>管理员与备份</h2><p class="desc">管理员账号随连接设置一起保存；备份不含 NE/NF 密钥</p></div></div>
+      <div class="field"><label for="adminUser">管理员账号</label><input type="text" id="adminUser" autocomplete="username"></div>
+      <div class="field"><label for="adminPw">新管理员密码</label><input type="password" id="adminPw" placeholder="留空不修改，至少6位" autocomplete="new-password"></div>
+      <div class="conn-foot">
+        <button class="btn" type="button" onclick="location.href='/admin/api/backup.json'">导出备份</button>
+        <label class="btn" style="cursor:pointer">导入备份<input id="bkFile" type="file" accept=".json,application/json" hidden></label>
+      </div>
+      <p class="hint">导入会覆盖积分/流水/签到/兑换/规则，保留当前 NE/NF 地址密钥与管理员。</p>
+    </section>
+  </div>
+  <section class="card stack">
+    <div class="save-bar">
+      <p class="desc"><b>保存后立即生效</b>，无需重启容器。密钥只存容器配置，页面上默认隐藏显示。</p>
+      <div class="save-actions">
+        <button class="btn test" type="button" id="testAllBtn">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v6M15 2v6M5 8h14v3a7 7 0 0 1-14 0V8ZM12 18v4"/></svg>
+          测试全部连接</button>
+        <button class="btn primary" type="button" id="saveSettingsBtn">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.5 5 5 10-11"/></svg>
+          保存设置</button>
+      </div>
+    </div>
+  </section>
+  </div>
+
+  <p class="foot-note">积分账本存本容器；NE 管用户与到期，NF 供查片接口，群活动走 NE 机器人。</p>
+</main>
+
+<!-- floating dock -->
+<nav class="dock" id="dock" aria-label="后台导航">
+  <a href="#overview">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+    <span>概览</span></a>
+  <a href="#users">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+    <span>用户</span></a>
+  <a href="#grant">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8M12 8v13M12 8s-4.5.2-4.5-2.4C7.5 3.2 12 3.4 12 8Zm0 0s4.5.2 4.5-2.4C16.5 3.2 12 3.4 12 8Z"/></svg>
+    <span>发放</span></a>
+  <a href="#exchange">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m17 3 3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1"/></svg>
+    <span>兑换</span></a>
+  <a href="#ledger">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21Z"/><path d="M9 8h6M9 12h6"/></svg>
+    <span>流水</span></a>
+  <a href="#settings">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>
+    <span>设置</span></a>
+</nav>
+
+<!-- 调整积分弹窗 -->
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <h3 id="modalTitle">调整积分</h3>
+    <p class="desc" id="modalDesc"></p>
+    <div class="field">
+      <label for="adjDelta">调整数量 <span>（正数增加，负数扣减）</span></label>
+      <input type="number" id="adjDelta" value="50" step="1">
+      <div class="quick">
+        <button type="button" data-adj="10">+10</button>
+        <button type="button" data-adj="50">+50</button>
+        <button type="button" data-adj="100">+100</button>
+        <button type="button" data-adj="-10">−10</button>
+        <button type="button" data-adj="-50">−50</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="adjNote">说明 <span>（用户流水可见）</span></label>
+      <input type="text" id="adjNote" placeholder="如：活动补偿 / 误发回收" maxlength="40">
+    </div>
+    <div class="preview" id="adjPreview"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="adjCancel">取消</button>
+      <button class="btn primary" id="adjConfirm">确认调整</button>
+    </div>
+  </div>
 </div>
-<h3>兑换档位（积分 ↔ 天数）</h3><div id="tierrows"></div>
-<div class="row" style="margin-top:10px"><button class="ghost" onclick="addTier()">+ 增加档位</button>
-<button onclick="saveConfig()">保存规则（立即生效）</button><span id="cfgmsg" style="color:#12805c"></span></div>
-<h2 style="margin-top:22px">规则与资格</h2>
-<p>每日签到 +10，连续 3 天奖 +10，连续 7 天奖 +20（不叠加）。兑换 100分=7天 / 300=30天 / 1800=180天 / 3600=360天，到期日叠加延长。积分永久有效。仅非均衡负载用户可签到/玩游戏/兑换，均衡负载用户页面灰色无法点击；积分存容器，NE 页面同步显示。</p>
-<div class="cards" id="groups"></div></section>
-<section class="sec" id="config"><h2>设置（都在容器页面填写，存容器 data）</h2>
-<p style="color:#68778a">说明：NE 地址填<b>内网地址</b>即可，容器和 NE 都在内网时直连内网，不走外网；智能体密钥在 NE 后台生成，只存容器、不进 NE 页面；<b>容器外网地址</b>是给 NE 页面用的——用户浏览器在外网，积分卡片靠这个地址连容器读/改积分（如 https://fb.framebase.top/points，需反代到容器 8787）。</p>
-<div class="row"><label style="flex:1 1 100%">NE 内网地址（容器直连 NE） <input id="cfg_ne_base" placeholder="http://192.168.1.10:9999" style="width:100%"></label>
-<label style="flex:1 1 100%">NE 智能体密钥 <input id="cfg_ne_key" type="password" placeholder="留空不修改" style="width:100%"></label>
-<label style="flex:1 1 100%">容器外网地址（给 NE 页面用） <input id="cfg_public_base" placeholder="https://fb.framebase.top/points" style="width:100%"></label>
-<label>管理员账号 <input id="cfg_admin_user"></label>
-<label>新管理员密码 <input id="cfg_admin_pw" type="password" placeholder="留空不修改"></label></div>
-<div class="row" style="margin-top:10px"><button onclick="saveWebConfig()">保存配置</button><span id="webcfgmsg" style="color:#12805c"></span></div>
-<p style="color:#68778a">密钥只存容器 data 目录，不进 NE 页面、不进镜像。</p>
-<h3>积分数据备份</h3>
-<div class="row"><button onclick="location.href='/admin/api/backup.json'">一键导出备份</button>
-<label class="ghost" style="padding:12px 16px;border:1px solid #d8dee6;border-radius:10px;cursor:pointer;font-weight:700">一键导入备份<input id="bkfile" type="file" accept=".json,application/json" class="hide" onchange="importBackup(this)"></label>
-<span id="bkmsg" style="color:#12805c"></span></div>
-<p style="color:#68778a">导出含用户积分/流水/签到/游戏/兑换/规则，不含密钥和管理员密码。导入会覆盖现有积分数据（保留当前密钥与管理员），请先导出一份再导入。</p></section>
-</main></div>
-<dialog id="adj"><h3 id="adjtitle">调整积分</h3>
-<input id="adjamt" type="number" placeholder="数量（正加负减）" style="width:100%;margin:8px 0">
-<input id="adjnote" placeholder="说明" style="width:100%;margin:8px 0">
-<div class="row"><button onclick="doAdjust()">确认</button>
-<button class="ghost" onclick="document.getElementById('adj').close()">取消</button></div></dialog>
+
+<div class="toast" id="toast"></div>
+
 <script>
-const $=id=>document.getElementById(id);let adjUser="";
+(function(){"use strict";
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=n=>Number(n||0).toLocaleString("zh-CN");
+let users=[],overview=null,ledgerFilterUser=null,adjUser=null,eligibleCount=0;
+function toast(m){const t=$("toast");t.innerHTML=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3200)}
 async function api(p,m,b){const r=await fetch(p,{method:m||"GET",headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});
- if(r.status===401){$("login").classList.remove("hide");$("app").classList.add("hide");throw new Error("未登录")}
- const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);return d}
-async function login(){try{await api("/admin/api/login","POST",{username:$("lu").value,password:$("lp").value});init()}
- catch(e){$("le").textContent=e.message}}
-async function init(){$("login").classList.add("hide");$("app").classList.remove("hide");
- const o=await api("/admin/api/overview");
- $("kpis").innerHTML=[["非均衡负载用户",o.eligible+" 人","全站 "+o.total_users+" 人，均衡负载灰色不可签到","可参加",""],
- ["总积分池",o.points_pool.toLocaleString()+" 分","当前积分合计","未兑换","gold"],["今日签到",o.today_checkin+" / "+o.eligible+" 人","签到率 "+(o.eligible?Math.round(o.today_checkin/o.eligible*100):0)+"%","每日 +10","blue"],
- ["今日兑换",o.today_redeem_count+" 笔 · "+o.today_redeem_points+" 分","延到期日","延到期日","grey"]]
- .map(x=>`<div class="card"><div class="t">${x[0]}<span class="badge ${x[4]}">${x[3]}</span></div><div class="v">${x[1]}</div><div class="s">${x[2]}</div></div>`).join("");
+ let d={};try{d=await r.json()}catch(e){}
+ if(r.status===401){showLogin();throw new Error(d.error||"未登录")}
+ if(!r.ok)throw new Error(d.error||("HTTP "+r.status));return d}
+function showLogin(){$("loginOverlay").classList.add("show")}
+function hideLogin(){$("loginOverlay").classList.remove("show")}
+async function boot(){
+ try{const st=await (await fetch("/admin/api/config/status")).json();
+  if(!st.configured){$("loginForm").hidden=true;$("setupForm").hidden=false;$("loginDesc").textContent="首次配置";
+   if(st.ne_base)$("sNe").value=st.ne_base;if(st.nf_base)$("sNf").value=st.nf_base;showLogin();return}
+ }catch(e){}
+ try{await init()}catch(e){showLogin()}
+}
+async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig()]);grantPreview();packetPreview()}
+$("loginBtn").onclick=async()=>{try{await api("/admin/api/login","POST",{username:$("loginUser").value,password:$("loginPw").value});await init()}catch(e){$("loginErr").textContent=e.message}};
+$("loginPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
+$("setupBtn").onclick=async()=>{try{await api("/admin/api/setup","POST",{ne_base:$("sNe").value,ne_api_key:$("sNeKey").value,nf_base:$("sNf").value,nf_api_key:$("sNfKey").value,public_base:$("sPub").value,admin_user:$("sUser").value,admin_password:$("sPw").value});await init()}catch(e){$("setupErr").textContent=e.message}};
+async function loadOverview(){const o=overview=await api("/admin/api/overview");eligibleCount=o.eligible;
+ $("kpiPool").textContent=fmt(o.points_pool);
+ $("kpiEligible").innerHTML=fmt(o.eligible)+' <small>人</small>';
+ $("kpiEligibleHint").textContent=`全站 ${o.total_users} 人，均衡负载 ${o.load_balance} 人灰色不可签到`;
+ $("kpiCheckinPts").textContent="每日 +"+o.config.checkin_points;
+ $("kpiToday").innerHTML=`${o.today_checkin} <small>/ ${o.eligible} 人</small>`;
+ const rate=o.eligible?Math.round(o.today_checkin/o.eligible*100):0;
+ $("kpiTodayBar").style.width=rate+"%";$("kpiTodayHint").innerHTML=`签到率 <b>${rate}%</b>，还有 ${Math.max(0,o.eligible-o.today_checkin)} 人未签`;
+ $("kpiRedeemToday").innerHTML=`${o.today_redeem_count} <small>笔 · ${fmt(o.today_redeem_points)} 分</small>`;
+ $("kpiRedeemTotal").innerHTML=`${fmt(o.total_redeem_points)} <small>分</small>`;
+ $("kpiRedeemTotalHint").innerHTML=`共 ${o.total_redeem_count} 笔，已延时 <b>${fmt(o.total_redeem_days)} 天</b>`;
+ $("chartToday").textContent="今日 "+o.today_checkin+" 人";
  const mx=Math.max(1,...o.week.map(x=>x.n));
- $("week").innerHTML=o.week.map((x,i)=>{const wd="日一二三四五六"[new Date(x.day+"T00:00").getDay()];return `<div class="col"><span>${x.n}</span><div class="fill${i===o.week.length-1?" today":""}" style="height:${Math.max(8,x.n/mx*100)}%"></div><em>${i===o.week.length-1?"今天":"周"+wd}</em></div>`}).join("");
- $("groups").innerHTML=Object.entries(o.groups).map(([k,v])=>`<div class="card"><div class="v">${v} 人</div><div class="s">${k}${false?" · 可参加":" · 隐藏"}</div></div>`).join("");
- const c=o.config;$("cfg_checkin").value=c.checkin_points;$("cfg_s3").value=c.streak3_bonus;
- $("cfg_s7").value=c.streak7_bonus;
- $("tierrows").innerHTML="";c.tiers.forEach(t=>addTier(t.cost,t.days));
- loadUsers();loadReds()}
-async function loadUsers(){const d=await api("/admin/api/users?search="+encodeURIComponent($("search").value));
- $("utbody").innerHTML=d.users.map(u=>`<tr><td><b>${u.username}</b></td>
- <td><span class="badge ${u.eligible?"":"grey"}">${u.template||"N/A"}</span></td>
- <td data-l="当前积分"><b>${u.points}</b></td><td data-l="连续签到">${u.streak} 天</td><td data-l="累计获得">${u.gained}</td><td data-l="累计兑换">${u.redeemed}</td>
- <td data-l="最后签到">${u.last_checkin||"-"}</td><td class="ops"><button onclick="openAdj('${u.username}')">调整积分</button>
- <button class="ghost" onclick="showLedger('${u.username}')">看流水</button></td></tr>`).join("")}
-function openAdj(u){adjUser=u;$("adjtitle").textContent="调整积分 · "+u;$("adj").showModal()}
-async function doAdjust(){await api("/admin/api/adjust","POST",{username:adjUser,delta:+$("adjamt").value,note:$("adjnote").value});
- $("adj").close();init()}
-async function showLedger(u){const d=await api("/admin/api/ledger?username="+encodeURIComponent(u));
- $("leds").innerHTML="<b>"+u+"</b>"+d.ledger.map(l=>`<p>${l.created_at} ${l.delta>0?"+":""}${l.delta} 分 · ${l.reason} ${l.note||""} · 余额 ${l.balance_after}</p>`).join("");
- location.hash="#ledger"}
-async function grant(preview){const b={amount:+$("gamt").value,note:$("gnote").value,preview};
- const d=await api("/admin/api/batch-grant","POST",b);
- $("gmsg").textContent=preview?`预览：将发给 ${d.count} 人，每人 ${b.amount} 分，共 ${d.total} 分`:`已发放：${d.count} 人，共 ${d.total} 分`;
- if(!preview)init()}
-async function loadReds(){const d=await api("/admin/api/redemptions");
- $("reds").innerHTML=d.redemptions.map(r=>`<p>${r.created_at} ${r.username} 花 ${r.points_cost} 分延 ${r.days} 天：${r.old_expiry} → ${r.new_expiry}</p>`).join("")||"暂无";
- const l=await api("/admin/api/ledger");
- $("leds").innerHTML=l.ledger.map(x=>`<p>${x.created_at} ${x.username} ${x.delta>0?"+":""}${x.delta} · ${x.reason} ${x.note||""}</p>`).join("")}
-function addTier(cost,days){const d=document.createElement("div");d.className="row";d.style.margin="6px 0";
- d.innerHTML=`<input type="number" class="tcost" placeholder="积分" value="${cost||""}" style="width:110px"> 分 =
- <input type="number" class="tdays" placeholder="天数" value="${days||""}" style="width:110px"> 天
- <button class="ghost" onclick="this.parentNode.remove()">删除</button>`;$("tierrows").appendChild(d)}
-async function saveConfig(){const tiers=[...document.querySelectorAll("#tierrows .row")].map(r=>({
- cost:+r.querySelector(".tcost").value,days:+r.querySelector(".tdays").value})).filter(t=>t.cost>0&&t.days>0);
- await api("/admin/api/settings","POST",{checkin_points:+$("cfg_checkin").value,streak3_bonus:+$("cfg_s3").value,
- streak7_bonus:+$("cfg_s7").value,redeem_tiers:tiers});
- $("cfgmsg").textContent="已保存，立即生效"}
-document.querySelectorAll("#nav a").forEach(a=>a.onclick=()=>{document.querySelectorAll("#nav a").forEach(x=>x.classList.remove("on"));a.classList.add("on")});
-async function setup(){try{await api("/admin/api/setup","POST",{ne_base:$("s_ne").value,ne_api_key:$("s_key").value,public_base:$("s_pub").value,admin_user:$("s_user").value,admin_password:$("s_pw").value});init()}catch(e){$("le").textContent=e.message}}
-async function loadWebConfig(){try{const c=await api("/admin/api/config");$("cfg_ne_base").value=c.ne_base||"";$("cfg_public_base").value=c.public_base||"";$("cfg_admin_user").value=c.admin_user||"";$("cfg_ne_key").placeholder=c.has_ne_api_key?"已保存，留空不修改":"未填写"}catch(e){}}
-async function saveWebConfig(){await api("/admin/api/config","POST",{ne_base:$("cfg_ne_base").value,ne_api_key:$("cfg_ne_key").value,public_base:$("cfg_public_base").value,admin_user:$("cfg_admin_user").value,admin_password:$("cfg_admin_pw").value});$("cfg_ne_key").value="";$("cfg_admin_pw").value="";$("webcfgmsg").textContent="已保存到容器";loadWebConfig()}
-async function importBackup(inp){const f=inp.files[0];if(!f)return;
- if(!confirm("导入将覆盖现有积分数据，确定？")){inp.value="";return}
+ $("chart").innerHTML=o.week.map((x,i)=>{const wd="日一二三四五六"[new Date(x.day+"T00:00").getDay()];
+  return `<div class="col${i===o.week.length-1?" today":""}"><b class="num">${x.n}</b><i style="height:${Math.max(6,x.n/mx*100)}%"></i><span>${i===o.week.length-1?"今天":"周"+wd}</span></div>`}).join("");
+ $("ruleCheckin").textContent="+"+o.config.checkin_points;$("ruleS3").textContent="+"+o.config.streak3_bonus;$("ruleS7").textContent="+"+o.config.streak7_bonus;
+ const gd=o.group_details||Object.entries(o.groups).map(([name,total])=>({name,total,eligible:0,load_balance:0}));
+ const gcolors=["#17714a","#9db3a8","#c4cfc8","#dde5de","#7fb069","#5b8e7d"];
+ $("segbar").innerHTML=gd.map((g,i)=>`<div style="flex:${Math.max(g.total,0.01)};background:${gcolors[i%gcolors.length]};color:${i===0?"#fff":"var(--ink)"}" title="${esc(g.name)}">${g.total}</div>`).join("");
+ $("segLegend").innerHTML=gd.map((g,i)=>`<span><i style="background:${gcolors[i%gcolors.length]}"></i>${esc(g.name)} <b class="num">${g.total} 人</b> · 可签到 ${g.eligible} / 均衡负载 ${g.load_balance}</span>`).join("");
+ $("tiers").innerHTML=o.config.tiers.map((t,i)=>`<div class="tier${i===1?" hot":""}"><b class="num">${fmt(t.cost)} 分</b><span>兑换</span><em>${t.days} 天</em><span class="per num">约 ${(t.cost/t.days).toFixed(1)} 分 / 天</span></div>`).join("");
+ $("cfgCheckin").value=o.config.checkin_points;$("cfgS3").value=o.config.streak3_bonus;$("cfgS7").value=o.config.streak7_bonus;
+ $("tierRows").innerHTML="";o.config.tiers.forEach(t=>addTier(t.cost,t.days));
+ $("grantScopeOpt").textContent=`全部可签到用户（${o.eligible} 人）`;
+}
+async function loadUsers(){const d=await api("/admin/api/users");users=d.users;renderUsers()}
+function renderUsers(){const q=$("searchInput").value.trim().toLowerCase(),sort=$("sortSelect").value;
+ let list=users.filter(u=>!q||u.username.toLowerCase().includes(q));
+ list.sort((a,b)=>sort==="pts-asc"?a.points-b.points:sort==="streak-desc"?b.streak-a.streak:sort==="earned-desc"?b.gained-a.gained:b.points-a.points);
+ const today=new Date().toLocaleDateString("sv-SE");
+ $("userList").innerHTML=list.length?list.map(u=>`<div class="tbl-row${u.eligible?"":" grey"}">
+  <div class="who"><div class="avatar">${esc(u.username.charAt(0).toUpperCase())}</div><div><b>${esc(u.username)}</b>
+  <span><i class="dot${u.last_checkin===today?"":" off"}"></i>${u.last_checkin===today?"今日已签到":"今日未签到"}</span></div></div>
+  <div class="cell"><small>分组</small><span class="tag ${u.eligible?"green":"gray"}">${esc(u.template||"N/A")} · ${u.eligible?"可签到":"均衡负载·灰色"}</span></div>
+  <div class="cell pts-cell num"><small>当前积分</small>${fmt(u.points)}</div>
+  <div class="cell num"><small>连续签到</small>${u.streak} 天</div>
+  <div class="cell num"><small>累计获得</small>${fmt(u.gained)}</div>
+  <div class="cell num"><small>累计兑换</small>${fmt(u.redeemed)}</div>
+  <div class="cell"><small>最后签到</small>${esc(u.last_checkin||"-")}</div>
+  <div class="row-actions"><button class="btn primary" data-adjust="${esc(u.username)}">调整积分</button>
+  <button class="btn" data-ledger="${esc(u.username)}">看流水</button></div></div>`).join(""):'<div class="empty">没有找到匹配的用户</div>';
+ $("userCount").textContent=`显示 ${list.length} 人 · 全站 ${users.length} 人`;
+ document.querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>openAdjust(b.dataset.adjust));
+ document.querySelectorAll("[data-ledger]").forEach(b=>b.onclick=async()=>{ledgerFilterUser=b.dataset.ledger;await loadLedger();location.hash="#ledger"});
+}
+$("searchInput").addEventListener("input",renderUsers);$("sortSelect").addEventListener("change",renderUsers);
+const REASON={checkin:["签到","green"],streak_bonus:["连签奖励","gold"],game:["小游戏","blue"],redeem:["兑换","blue"],admin_adjust:["管理员调整","gray"],batch_grant:["节日发放","gold"],red_packet:["红包","red"],quiz:["猜题","blue"]};
+async function loadLedger(){const p=ledgerFilterUser?"/admin/api/ledger?username="+encodeURIComponent(ledgerFilterUser):"/admin/api/ledger";
+ const d=await api(p),chip=$("ledgerFilter");
+ if(ledgerFilterUser){chip.className="filter-chip show";chip.innerHTML=`只看「${esc(ledgerFilterUser)}」<button type="button" id="clearFilter">×</button>`;
+  $("clearFilter").onclick=async()=>{ledgerFilterUser=null;await loadLedger()}}
+ else{chip.className="filter-chip";chip.innerHTML=""}
+ $("ledgerList").innerHTML=d.ledger.length?d.ledger.map(l=>{const r=REASON[l.reason]||[l.reason,"gray"];
+  return `<div class="led-row"><span class="tag ${r[1]}">${esc(r[0])}</span><div class="led-main"><b>${esc(l.username)}</b>
+  <p>${esc(l.note||"")} · 余额 ${fmt(l.balance_after)}</p></div>
+  <div class="led-amt num ${l.delta>=0?"plus":"minus"}">${l.delta>=0?"+":"−"}${fmt(Math.abs(l.delta))}</div>
+  <div class="led-time">${esc(l.created_at)}</div></div>`}).join(""):'<div class="empty">暂无流水记录</div>'}
+async function loadExchange(){const d=await api("/admin/api/redemptions");
+ $("exchangeList").innerHTML=d.redemptions.length?d.redemptions.map(r=>`<div class="ex-row"><div><b>${esc(r.username)}</b></div>
+ <div class="num" style="font-weight:800;color:var(--gold)">${fmt(r.points_cost)} 分</div><div class="num">+${r.days} 天</div>
+ <div class="expiry num">${esc(r.old_expiry)}<span class="arrow">→</span><b>${esc(r.new_expiry)}</b></div>
+ <div style="color:var(--muted);font-size:13px">${esc(r.created_at)}</div></div>`).join(""):'<div class="empty">暂无兑换记录</div>'}
+function findUser(n){return users.find(u=>u.username===n)}
+function adjPreview(){const u=findUser(adjUser);if(!u)return;const d=parseInt($("adjDelta").value,10)||0;
+ $("adjPreview").innerHTML=`<div class="row"><span>当前积分</span><b class="num">${fmt(u.points)} 分</b></div>
+ <div class="row"><span>调整后</span><b class="num">${fmt(u.points+d)} 分</b></div>`+(u.points+d<0?'<div class="row" style="color:var(--red)"><span>积分不能扣成负数</span></div>':"");
+ $("adjConfirm").disabled=(d===0||u.points+d<0)}
+function openAdjust(n){adjUser=n;const u=findUser(n);$("modalDesc").textContent=`用户「${n}」· ${(u.template||"N/A")+" · "+(u.eligible?"可签到":"均衡负载")} · 当前 ${fmt(u.points)} 分`;
+ $("adjDelta").value=50;$("adjNote").value="";adjPreview();$("overlay").classList.add("show")}
+$("adjDelta").addEventListener("input",adjPreview);
+document.querySelectorAll("[data-adj]").forEach(b=>b.onclick=()=>{$("adjDelta").value=b.dataset.adj;adjPreview()});
+$("adjCancel").onclick=()=>$("overlay").classList.remove("show");
+$("overlay").addEventListener("click",function(e){if(e.target===this)this.classList.remove("show")});
+$("adjConfirm").onclick=async()=>{try{const d=parseInt($("adjDelta").value,10)||0;
+ const r=await api("/admin/api/adjust","POST",{username:adjUser,delta:d,note:$("adjNote").value.trim()||"管理员调整"});
+ $("overlay").classList.remove("show");toast(`已调整 <b>${esc(adjUser)}</b>，当前 <b>${fmt(r.balance)} 分</b>`);await init()}catch(e){toast(esc(e.message))}};
+function grantPreview(){const per=parseInt($("grantPts").value,10)||0,note=$("grantNote").value.trim();
+ $("grantPreview").innerHTML=`<div class="row"><span>发放范围</span><b>全部可签到用户 · ${eligibleCount} 人</b></div>
+ <div class="row"><span>每人</span><b class="num">+${fmt(per)} 分</b></div>
+ <div class="row"><span>本次总发放</span><b class="num">${fmt(per*eligibleCount)} 分</b></div>`+
+ (note?`<div class="row"><span>流水说明</span><span>「${esc(note)}」</span></div>`:"");
+ $("grantBtn").disabled=per<=0;$("grantBtn").textContent=`确认发放（${eligibleCount} 人 × ${fmt(per)} 分）`}
+["grantPts","grantNote","grantScope"].forEach(id=>{$(id).addEventListener("input",grantPreview);$(id).addEventListener("change",grantPreview)});
+document.querySelectorAll("[data-grant]").forEach(b=>b.onclick=()=>{$("grantPts").value=b.dataset.grant;grantPreview()});
+$("grantBtn").onclick=async()=>{const per=parseInt($("grantPts").value,10)||0;
+ if(!confirm(`确认给 ${eligibleCount} 位可签到用户每人发 ${per} 分？`))return;
+ try{const r=await api("/admin/api/batch-grant","POST",{amount:per,note:$("grantNote").value.trim()});
+ toast(`已发放：${r.count} 人，共 ${fmt(r.total)} 分`);await init()}catch(e){toast(esc(e.message))}};
+function packetPreview(){const total=parseInt($("packetTotal").value,10)||0,count=Math.max(1,parseInt($("packetCount").value,10)||1);
+ let left=total,parts=[];for(let i=0;i<count;i++){const v=i===count-1?left:Math.max(1,Math.floor(Math.random()*Math.max(2,left-(count-i-1))*0.7));parts.push(v);left-=v}
+ $("packetPreview").innerHTML=`<div class="row"><span>随机预览</span><b>${parts.map(fmt).join(" / ")} 分</b></div>
+ <div class="row"><span>说明</span><span>NE 机器人接入后由 Bot 发到群里并记账</span></div>`}
+["packetTotal","packetCount","packetNote"].forEach(id=>$(id).addEventListener("input",packetPreview));
+$("packetShuffle").onclick=packetPreview;
+function addTier(cost,days){const d=document.createElement("div");d.className="tier-row";d.style.cssText="display:flex;gap:8px;align-items:center;margin:6px 0";
+ d.innerHTML=`<input type="number" class="tcost" placeholder="积分" value="${cost||""}" style="flex:1;min-width:0"> 分 =
+ <input type="number" class="tdays" placeholder="天数" value="${days||""}" style="flex:1;min-width:0"> 天
+ <button class="btn" type="button">删除</button>`;d.querySelector("button").onclick=()=>d.remove();$("tierRows").appendChild(d)}
+$("addTierBtn").onclick=()=>addTier();
+$("saveRulesBtn").onclick=async()=>{try{const tiers=[...document.querySelectorAll("#tierRows .tier-row")].map(r=>({cost:+r.querySelector(".tcost").value,days:+r.querySelector(".tdays").value})).filter(t=>t.cost>0&&t.days>0);
+ await api("/admin/api/settings","POST",{checkin_points:+$("cfgCheckin").value,streak3_bonus:+$("cfgS3").value,streak7_bonus:+$("cfgS7").value,redeem_tiers:tiers});
+ toast("规则已保存，立即生效");await loadOverview()}catch(e){toast(esc(e.message))}};
+function setStatus(id,ok,text){const e=$(id);e.textContent=text;e.className="tag "+(ok?"green":"gold")}
+async function loadConfig(){const c=await api("/admin/api/config");
+ $("neUrl").value=c.ne_base||"";$("nfUrl").value=c.nf_base||"";$("publicUrl").value=c.public_base||"";$("adminUser").value=c.admin_user||"";
+ $("neKey").placeholder=c.has_ne_api_key?"已保存，留空不修改":"在 NE 后台生成的密钥";
+ $("nfKey").placeholder=c.has_nf_api_key?"已保存，留空不修改":"NF 智能体接口密钥";
+ setStatus("neStatus",!!(c.ne_base&&c.has_ne_api_key),c.ne_base&&c.has_ne_api_key?"已填写":"待填写");
+ setStatus("nfStatus",!!(c.nf_base&&c.has_nf_api_key),c.nf_base&&c.has_nf_api_key?"已填写":"待填写");
+ setStatus("publicStatus",!!c.public_base,c.public_base?"已填写":"待填写")}
+document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{const i=$(b.dataset.show);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"显示":"隐藏"});
+function configBody(){return{ne_base:$("neUrl").value.trim(),ne_api_key:$("neKey").value.trim(),nf_base:$("nfUrl").value.trim(),nf_api_key:$("nfKey").value.trim(),public_base:$("publicUrl").value.trim(),admin_user:$("adminUser").value.trim(),admin_password:$("adminPw").value}}
+async function testOne(target){const r=await api("/admin/api/config/test","POST",{target,...configBody()});
+ setStatus(target+"Status",true,"连接正常");return r}
+document.querySelectorAll("[data-test]").forEach(b=>b.onclick=async()=>{b.disabled=true;const old=b.textContent;b.textContent="测试中…";
+ try{await testOne(b.dataset.test);toast("连接正常")}catch(e){setStatus(b.dataset.test+"Status",false,"连接失败");toast(esc(e.message))}
+ b.disabled=false;b.textContent=old});
+$("testAllBtn").onclick=async()=>{const btn=$("testAllBtn");btn.disabled=true;
+ for(const t of ["ne","nf","public"]){try{await testOne(t)}catch(e){setStatus(t+"Status",false,"连接失败");toast(t.toUpperCase()+"："+esc(e.message))}}
+ btn.disabled=false};
+$("saveSettingsBtn").onclick=async()=>{try{await api("/admin/api/config","POST",configBody());
+ $("neKey").value="";$("nfKey").value="";$("adminPw").value="";toast("设置已保存到容器，立即生效");await loadConfig()}catch(e){toast(esc(e.message))}};
+$("bkFile").addEventListener("change",async function(){const f=this.files[0];if(!f)return;
+ if(!confirm("导入将覆盖现有积分数据，确定？")){this.value="";return}
  try{const backup=JSON.parse(await f.text());const d=await api("/admin/api/backup/import","POST",{backup});
- $("bkmsg").textContent="导入成功："+Object.entries(d.counts).map(([k,v])=>k+" "+v).join("，");init()}
- catch(e){$("bkmsg").textContent="导入失败："+e.message}inp.value=""}
-fetch("/admin/api/config/status").then(r=>r.json()).then(c=>{if(!c.configured){$("login").classList.remove("hide");$("setup").classList.remove("hide");if(c.ne_base)$("s_ne").value=c.ne_base}}).catch(()=>{});
-init().then(loadWebConfig).catch(()=>{});
+ toast("导入成功："+Object.entries(d.counts).map(([k,v])=>k+" "+v).join("，"));await init()}
+ catch(e){toast("导入失败："+esc(e.message))}this.value=""});
+boot();
+})();
 </script></body></html>

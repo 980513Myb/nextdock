@@ -29,6 +29,8 @@ s, r, _ = call("/points/checkin", "POST", {}, user="bob"); ok(s == 400, "Vip 签
 s, r, ck = call("/admin/api/login", "POST", {"username": "admin", "password": "test"})
 ok(s == 200 and "points_admin=" in ck, "后台登录")
 cookie = ck.split(";")[0]
+s, r, _ = call("/admin/api/overview", cookie=cookie)
+ok(any(g["name"]=="自备网盘" and g["eligible"]==2 for g in r["group_details"]), "分组名读NE真实分组")
 s, r, _ = call("/admin/api/batch-grant", "POST", {"amount": 100, "note": "节日快乐", "preview": True}, cookie=cookie)
 ok(r["count"] == 2 and r["total"] == 200, "批量发放预览（仅非均衡2人）")
 s, r, _ = call("/admin/api/batch-grant", "POST", {"amount": 100, "note": "节日快乐"}, cookie=cookie)
@@ -48,11 +50,17 @@ s, r, _ = call("/points/redeem", "POST", {"cost": 100}, user="bob"); ok(s == 400
 s, r, _ = call("/admin/api/config/status"); ok(s == 200 and r["configured"] and "ne_api_key" not in r, "配置状态脱敏")
 s, r, _ = call("/admin/api/config", "POST", {"ne_base": "https://fb.framebase.top", "ne_api_key": "test-key-not-real"}, cookie=cookie)
 ok(s == 200 and r["has_ne_api_key"] and "test-key" not in str(r), "网页配置保存脱敏")
+s, r, _ = call("/admin/api/config", "POST", {"nf_base": "http://192.168.1.10:3000", "nf_api_key": "nf-test-key-not-real", "public_base": "https://fb.framebase.top/points"}, cookie=cookie)
+ok(s == 200 and r["nf_base"].endswith(":3000") and r["has_nf_api_key"] and "nf-test-key" not in str(r), "NF配置保存脱敏")
+s, r, _ = call("/admin/api/config", "POST", {"nf_base": "192.168.1.10"}, cookie=cookie)
+ok(s == 400, "NF地址格式拦截")
+s, r, _ = call("/admin/api/config/test", "POST", {"target": "ne"}, cookie=cookie)
+ok(s == 200 and r["ok"], "NE连接测试(mock)")
 # 备份导出/导入（不含密钥）
 import urllib.request as _u
 _req=_u.Request(BASE+"/admin/api/backup.json",headers={"Cookie":cookie})
 _bk=json.loads(_u.urlopen(_req,timeout=10).read())
-ok(_bk["app"]=="nextdock" and len(_bk["data"]["users"])>=2 and "cfg_ne_api_key" not in str(_bk), "备份导出不含密钥")
+ok(_bk["app"]=="nextdock" and len(_bk["data"]["users"])>=2 and "cfg_ne_api_key" not in str(_bk) and "cfg_nf_api_key" not in str(_bk) and "nf-test-key" not in str(_bk), "备份导出不含NE/NF密钥")
 s, r, _ = call("/admin/api/backup/import", "POST", {"backup": _bk}, cookie=cookie)
 ok(s==200 and r["counts"]["users"]>=2, "备份导入")
 s, me, _ = call("/points/me", user="alice"); ok(me["points"]==[u for u in _bk["data"]["users"] if u["username"]=="alice"][0]["points"], "导入后积分一致")
