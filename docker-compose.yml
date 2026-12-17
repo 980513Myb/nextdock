@@ -1,6 +1,6 @@
 services:
   nextdock:
-    image: mouyanbin/nextdock:latest
+    image: <你的DockerHub用户名>/nextdock:latest
     container_name: nextdock
     restart: unless-stopped
     ports:

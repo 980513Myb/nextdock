@@ -36,9 +36,9 @@ NextEmby 积分系统小容器：积分账本在容器 SQLite，NE 用户中心�
 
 ## 挂到用户中心同域名（页面签到必需）
 
-页面身份校验靠 NE 会话 cookie，容器需挂在 `fb.framebase.top` 同域名下，
-如反代 `https://fb.framebase.top/points/` → `http://NAS内网IP:8787/`，
-或子域名 `points.framebase.top`（cookie 域需覆盖子域名，先验证）。
+页面身份校验靠 NE 会话 cookie，容器需挂在 `example.com` 同域名下，
+如反代 `https://example.com/points/` → `http://NAS内网IP:8787/`，
+或子域名 `points.example.com`（cookie 域需覆盖子域名，先验证）。
 在你现有反代（Lucky/nginx）里加一条规则即可，页面 JS 请求 `/points/me`、
 `/points/checkin`、`/points/redeem` 时浏览器自动带 NE 登录 cookie，
 容器转发 cookie 调 NE `/api/user/info` 确认用户名和分组，冒充不了。
@@ -48,7 +48,7 @@ NextEmby 积分系统小容器：积分账本在容器 SQLite，NE 用户中心�
 
 | 变量 | 说明 |
 |---|---|
-| NE_BASE | NE 地址，默认 https://fb.framebase.top |
+| NE_BASE | NE 地址，默认 https://example.com |
 | NE_API_KEY | NE 智能体接口 Bearer 密钥 |
 | ADMIN_USER / ADMIN_PASSWORD | 积分后台管理员账号密码（部署时设置） |
 | ADMIN_SECRET | 后台会话签名密钥，随便一串长字符 |
@@ -79,8 +79,7 @@ mock 模式用 X-Mock-User 头模拟身份（alice=自备网盘，bob=Vip，caro
 ## 2026-12-17 更新
 - 积分存容器 SQLite，NE 页面调 `/points/me|checkin|game|game/question|redeem` 同步；兑换扣容器积分，NE 延到期失败自动退回。
 - 资格：分组名读 NE 真实分组；均衡负载不可签到/游戏/兑换，其余可参加，均衡负载（load_balance/负载均衡）页面灰色无法点击。
-- 都在容器页面设置：首次打开 `http://NAS:8787` 填 NE/NF 内网地址与密钥/容器外网地址/管理员账号密码，存 data 目录；之后后台「设置」页修改。NE/NF 地址填内网直连（容器与 NE/NF 同内网，不走代理）；设置页可分别测试 NE/NF/外网连接；容器外网地址给 NE 页面用（用户浏览器连容器，如 https://fb.framebase.top/points 反代到 8787）。密钥不进镜像/NE 页面。
-- Docker Hub 多架构：GitHub Actions 推 `mouyanbin/nextdock:latest`（linux/amd64+arm64），需仓库 Secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`。
+- Docker Hub 多架构：GitHub Actions 推 `<你的DockerHub用户名>/nextdock:latest`（linux/amd64+arm64），需仓库 Secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`。
 - NE 片段：`ne-points-container.html`，把 `__POINTS_BASE__` 改容器可达地址后内联进 NE 用户中心。
 
 - 六页后台（概览/用户/发放/兑换/流水/设置，底部悬浮 Dock 分页）：规则、管理员、备份在设置页；测试/保存按钮横排。群红包/猜谜走 NE 机器人，接入前后台仅预览/说明。

@@ -18,10 +18,8 @@ except Exception:
 PORT = int(os.environ.get("PORT", "8787"))
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_PATH = os.environ.get("DB_PATH", os.path.join(DATA_DIR, "points.db"))
-NE_BASE = os.environ.get("NE_BASE", "https://fb.framebase.top").rstrip("/")
+NE_BASE = os.environ.get("NE_BASE", "").rstrip("/")
 NE_API_KEY = os.environ.get("NE_API_KEY", "")
-NF_BASE = os.environ.get("NF_BASE", "").rstrip("/")
-NF_API_KEY = os.environ.get("NF_API_KEY", "")
 NE_MOCK = os.environ.get("NE_MOCK", "") == "1"          # 自测/演示模式，不连真实 NE
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")    # 必填，部署时在 compose 里改
@@ -80,8 +78,6 @@ def set_setting(k, v):
 # ---- 网页配置（存 data/points.db settings，环境变量仅作首次兜底） ----
 def cfg_ne_base(): return (get_setting("cfg_ne_base") or NE_BASE).rstrip("/")
 def cfg_ne_key(): return get_setting("cfg_ne_api_key") or NE_API_KEY
-def cfg_nf_base(): return (get_setting("cfg_nf_base") or NF_BASE).rstrip("/")
-def cfg_nf_key(): return get_setting("cfg_nf_api_key") or NF_API_KEY
 def cfg_public_base(): return get_setting("cfg_public_base").rstrip("/")  # 容器外网地址，给 NE 页面用
 def cfg_admin_user(): return get_setting("cfg_admin_user") or ADMIN_USER
 def _hash_pw(pw, salt=None):
@@ -108,11 +104,6 @@ def save_web_config(body, first=False):
         if v and not v.startswith(("http://","https://")): raise BizError("NE 地址需以 http:// 或 https:// 开头")
         if v: set_setting("cfg_ne_base", v)
     if body.get("ne_api_key"): set_setting("cfg_ne_api_key", str(body["ne_api_key"]).strip())
-    if body.get("nf_base") is not None:
-        v = str(body["nf_base"]).strip().rstrip("/")
-        if v and not v.startswith(("http://","https://")): raise BizError("NF 地址需以 http:// 或 https:// 开头")
-        set_setting("cfg_nf_base", v)
-    if body.get("nf_api_key"): set_setting("cfg_nf_api_key", str(body["nf_api_key"]).strip())
     if body.get("public_base") is not None:
         v = str(body["public_base"]).strip().rstrip("/")
         if v and not v.startswith(("http://","https://")): raise BizError("容器外网地址需以 http:// 或 https:// 开头")
@@ -125,7 +116,6 @@ def save_web_config(body, first=False):
 def masked_config():
     return {"configured": admin_configured(), "ne_base": cfg_ne_base(),
             "has_ne_api_key": bool(cfg_ne_key()), "admin_user": cfg_admin_user(),
-            "nf_base": cfg_nf_base(), "has_nf_api_key": bool(cfg_nf_key()),
             "public_base": cfg_public_base()}
 
 def _test_http(url, headers=None):
@@ -148,12 +138,6 @@ def test_connection(body):
         if NE_MOCK: return {"ok": True, "mock": True}
         return _test_http(base + "/api/users/list?page=1&pageSize=1",
                           {"Authorization": "Bearer " + key} if key else {})
-    if target == "nf":
-        base = str(body.get("nf_base") or cfg_nf_base()).strip().rstrip("/")
-        key = str(body.get("nf_api_key") or cfg_nf_key()).strip()
-        if not base: raise BizError("请先填 NF 内网地址")
-        path = "" if base.endswith("/api/openapi") else "/api/openapi"
-        return _test_http(base + path + "/quota", {"X-API-Key": key} if key else {})
     if target == "public":
         base = str(body.get("public_base") or cfg_public_base()).strip().rstrip("/")
         if not base: raise BizError("请先填容器外网地址")
@@ -252,6 +236,12 @@ def is_load_balance(u):
     vals = " ".join(str(v) for v in u.values() if isinstance(v, (str, int)))
     return any(k in vals for k in ("load_balance", "负载均衡", "均衡负载"))
 def eligible_user(u): return bool(u) and not is_load_balance(u)
+def avatar_url(u):
+    if not u: return ""
+    for k in ("avatar","avatar_url","headimg","head_img","profile_image","photo","image_url"):
+        v=u.get(k)
+        if isinstance(v,str) and v.startswith(("http://","https://","/")): return v
+    return ""
 def eligible(username): return eligible_user(ne_all_users().get(username))
 
 def verify_ne_identity(cookie_header, auth=None):
@@ -412,14 +402,14 @@ def user_overview(username):
         ledger = [dict(r) for r in c.execute(
             "SELECT delta,balance_after,reason,note,created_at FROM ledger WHERE username=? ORDER BY id DESC LIMIT 30", (username,))]
     return {"username": username, "eligible": eligible_user(ne_u), "load_balance": is_load_balance(ne_u),
-            "template": ne_u.get("template"), "expiry_date": ne_u.get("expiry_date"),
+            "template": ne_u.get("template"), "avatar": avatar_url(ne_u), "expiry_date": ne_u.get("expiry_date"),
             "points": u["points"], "streak": u["streak"],
             "checked_today": u["last_checkin"] == str(today()), "week": week, "game_played_today": bool(c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone()),
             "config": public_config(), "tiers": public_config()["tiers"],
             "ledger": ledger}
 
 BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays"]
-BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_nf_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_nf_base","cfg_public_base","cfg_admin_user"}
+BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_public_base","cfg_admin_user"}
 def export_backup():
     with db() as c:
         data = {t: [dict(r) for r in c.execute(f"SELECT * FROM {t}")] for t in BACKUP_TABLES}
@@ -499,7 +489,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
     def identity(self):
-        # 容器挂在 fb.framebase.top 同域名下，浏览器自动带 NE 会话 cookie
+        # 容器挂在 example.com 同域名下，浏览器自动带 NE 会话 cookie
         cookie = self.headers.get("Cookie", "")
         auth = self.headers.get("Authorization", "")
         if auth.startswith("Bearer ") and "emby_token" not in cookie:
@@ -625,7 +615,7 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 r = rows.get(name, {})
                 out.append({"username": name, "template": u.get("template"), "expiry_date": u.get("expiry_date"),
-                    "eligible": eligible_user(u), "load_balance": is_load_balance(u), "points": r.get("points", 0), "streak": r.get("streak", 0),
+                    "eligible": eligible_user(u), "avatar": avatar_url(u), "load_balance": is_load_balance(u), "points": r.get("points", 0), "streak": r.get("streak", 0),
                     "last_checkin": r.get("last_checkin"),
                     "gained": (agg.get(name) or {}).get("gained") or 0,
                     "redeemed": (agg.get(name) or {}).get("redeemed") or 0})
