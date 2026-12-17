@@ -100,3 +100,9 @@ python3 ne_bridge.py /path/to/telegram-bindings.db /path/to/nextdock/data -10000
 管理员生成命令，在开启后自行复制到群，开启时间起 24 小时内可结算。不要修改命令或提前发布。红包按首次同步到的有效报名发分，到账后取消不追回。投票答对才奖励，人数为 0 时不限获奖人数。停止只影响后续发分，NE 卡片仍可显示。断开同步时不要发布，短暂报名又取消可能未被采集。停用可停止只读程序并撤下新增触发器，保留账本和去重记录。
 
 私聊签到可将顶层按钮通过 interaction 指向 checkin 类型动作，设置 calendar 为 nd_web、access 为 bound、timezone 为 Asia/Shanghai。需所用 NE 版本支持私聊签到并写入 tg_checkin，且 chat 为本人 uid。私聊和网页核对同一份签到记录，群签到另算。NE 自身的签到提示不能代替实际入账结果。
+
+## Telegram 私聊回复（可选）
+
+需原容器直读绑定库。设置页单独保存原 Bot Token、指定群、可选的私聊个人 ID 限制、登录地址与 HTTP CONNECT 或 SOCKS5 代理。只对 Telegram 发起代理请求。设置测试只调用 getMe，发送只调用 sendMessage，不会设置 webhook 或拉取更新。首次启用请核对测试返回的机器人名称。Token 和代理只存放在本地数据库，保护好卷和整库备份，不进入导出 JSON。对公网只通过 HTTPS 管理。
+
+私聊中的 interaction 可配置为 `{"type":"data","access":"bound","scope":"group","key":"nd_info","op":"set","value":"info"}`。仅处理能在本机 NE 私聊中产生变化记录的版本。先在测试命令验证，确保每次操作能产生新行号或新值，再考虑替换已有的 info 动作。重启前的旧记录不补发。仅正数个人会话、本人有效绑定、唯一 NE 账号才发送，不向群公开个人信息。个人 ID 留空时所有已绑定账号都可以查询自己。群内 /start 的签到按钮可复用 nd_web，与私聊和网页共享签到，群命令 /checkin 仍使用 nd_daily。

@@ -2,7 +2,7 @@
 """帧界积分容器：NextEmby 积分账本（页面签到/兑换/管理后台）。
 仅用 Python 标准库。积分真值只在本容器 SQLite，NE 页面只做前台。
 """
-import sys, events
+import sys, events, telegram_out
 import csv, hashlib, hmac, io, json, os, random, re, secrets, sqlite3, threading, time
 import urllib.request, urllib.error
 from contextlib import contextmanager
@@ -140,7 +140,7 @@ def _test_http(url, headers=None):
         raise BizError("地址需以 http:// 或 https:// 开头")
     req = urllib.request.Request(url, headers=headers or {}, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with _ne_http.open(req, timeout=8) as r:
             r.read(2048); return {"ok": True, "status": r.status}
     except urllib.error.HTTPError as e:
         if e.code in (401, 403): raise BizError(f"连通但密钥被拒（HTTP {e.code}）")
@@ -209,7 +209,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
-_ne_http = urllib.request.build_opener(NoRedirect)
+_ne_http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
 def ne_request(method, path, body=None, cookie=None, api_key=False, timeout=20, auth=None):
     if NE_MOCK:
@@ -617,7 +617,7 @@ def user_overview(username, identity=None):
             "ledger": ledger}
 
 BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays","campaigns","awards","grants"]
-BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_user_base","cfg_public_base","cfg_admin_user"}
+BACKUP_SECRET_KEYS = telegram_out.KEYS | {"tg_status","cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_user_base","cfg_public_base","cfg_admin_user"}
 def export_backup():
     with db() as c:
         data = {t: [dict(r) for r in c.execute(f"SELECT * FROM {t}")] for t in BACKUP_TABLES}
@@ -684,7 +684,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "private, no-store")
-        self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
+        if not self.path.startswith("/admin/"):
+            self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
         self.send_header("Access-Control-Allow-Credentials", "true")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -708,6 +709,8 @@ class Handler(BaseHTTPRequestHandler):
         return verify_ne_identity(cookie, self.headers.get("Authorization"))
 
     def do_OPTIONS(self):
+        if self.path.startswith("/admin/"):
+            return self.send_json({"error":"管理接口仅支持同源请求"},403)
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
         self.send_header("Access-Control-Allow-Credentials", "true")
@@ -718,7 +721,7 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
             if p.path == "/health":
-                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 7})
+                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 8})
             if p.path in ("/", "/admin"):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -753,6 +756,9 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path)
         if not rate_ok(self.client_address[0]):
             return self.send_json({"error": "请求太频繁"}, 429)
+        if p.path.startswith("/admin/") and (self.headers.get_content_type() != "application/json"
+                or self.headers.get("Sec-Fetch-Site") == "cross-site"):
+            return self.send_json({"error":"请在管理后台提交"},403)
         body = self.read_json()
         try:
             if p.path == "/admin/api/setup":
@@ -793,6 +799,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 管理后台 API ----
     def admin_get(self, path, q):
+        if path == "/admin/api/telegram":
+            return self.send_json(telegram_out.public(sys.modules[__name__]))
         if path == "/admin/api/group":
             return self.send_json(events.view(sys.modules[__name__]))
         if path == "/admin/api/config":
@@ -878,6 +886,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def admin_post(self, path, body):
+        if path == "/admin/api/telegram":
+            return self.send_json(telegram_out.configure(sys.modules[__name__], body))
         if path == "/admin/api/group":
             events.submit(sys.modules[__name__], body)
             return self.send_json({"ok": True})
@@ -946,6 +956,7 @@ def load_admin_html():
 
 def main():
     init_db(); load_admin_html()
+    threading.Thread(target=telegram_out.watch, args=(sys.modules[__name__],), daemon=True).start()
     threading.Thread(target=events.worker, args=(sys.modules[__name__],), daemon=True).start()
     print(f"nextdock 积分容器启动 :{PORT} mock={NE_MOCK}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

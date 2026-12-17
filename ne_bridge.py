@@ -36,7 +36,7 @@ def snapshot(c, chat):
         if str(date) in (day, day.replace('-', '')):
             record(day, day, uid)
 
-    for uid, date in c.execute("SELECT uid,day FROM tg_checkin WHERE chat=uid AND chat>0 AND name='nd_web'"):
+    for uid, date in c.execute("SELECT uid,day FROM tg_checkin WHERE ((chat=uid AND chat>0) OR chat=?) AND name='nd_web'", (chat,)):
         if str(date) in (day, day.replace('-', '')):
             record("private:" + day, day, uid)
 

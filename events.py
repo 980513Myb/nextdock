@@ -155,9 +155,9 @@ def worker(a):
     last = None
     while True:
         try:
-            group = os.environ.get("NE_GROUP_ID")
-            if group:
-                if int(group) >= 0:
+            group = a.get_setting("tg_group", os.environ.get("NE_GROUP_ID", ""))
+            if group or os.environ.get("NE_GROUP_ID"):
+                if group and int(group) >= 0:
                     raise ValueError("Invalid group")
                 path = Path("/ne/telegram-bindings.db")
                 c = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
@@ -165,7 +165,7 @@ def worker(a):
                     c.execute("BEGIN")
                     if c.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
                         raise ValueError("Use the external exporter for WAL")
-                    data = ne_bridge.snapshot(c, int(group))
+                    data = ne_bridge.snapshot(c, int(group or 0))
                 finally:
                     c.close()
             else:

@@ -49,12 +49,14 @@ class Group(TestCase):
             app.checkin_tx(c, "1", "web", day-app.timedelta(days=1))
             app.checkin_tx(c, "2", "web", day)
         self.c.executemany("INSERT INTO tg_checkin VALUES(?,?,?,'nd_web')",
-                           [(1,str(day),1),(2,str(day),2),(3,str(day),-1),(4,str(day),5)])
+                           [(1,str(day),1),(2,str(day),2),(3,str(day),-1),(4,str(day),5),(5,str(day),-2),(1,str(day),-1)])
         self.sync()
         with app.db() as c:
             self.assertEqual(c.execute("SELECT points FROM users WHERE username='1'").fetchone()[0], 74)
             self.assertEqual(c.execute("SELECT points FROM users WHERE username='2'").fetchone()[0], 17)
-            self.assertEqual(c.execute("SELECT count(*) FROM checkins").fetchone()[0], 4)
+            self.assertEqual(c.execute("SELECT count(*) FROM checkins").fetchone()[0], 5)
+            self.assertEqual(c.execute("SELECT points FROM users WHERE username='3'").fetchone()[0], 17)
+            self.assertFalse(c.execute("SELECT 1 FROM users WHERE username IN ('4','5')").fetchone())
             with self.assertRaises(app.BizError):
                 app.checkin_tx(c, "1", "web", day)
 

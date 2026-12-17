@@ -812,15 +812,30 @@
     </section>
 
     <section class="card">
-      <div class="card-head">
-        <div><h2>群活动说明</h2><p class="desc">红包、猜谜走 NE 机器人 Bot</p></div>
-        <span class="tag blue">无需填写</span>
-      </div>
-      <div class="rules">
-        <div class="rule"><p>群里发放<span>红包、猜谜由 NE 机器人 Bot 在 Telegram 群里发</span></p></div>
-        <div class="rule"><p>积分记账<span>谁领了多少，记在本容器的积分账本里</span></p></div>
-        <div class="rule"><p>这里不用填 Bot Token<span>机器人用 NE 现有的，不再单独建一个</span></p></div>
-      </div>
+      <div class="card-head"><div><h2>Telegram · 原 NE Bot</h2>
+        <p class="desc">NE 接收命令，容器仅回复本人。独立保存，不修改 NE 连接。</p></div>
+        <span class="tag gold" id="tgState">未启用</span></div>
+      <div class="field"><label for="tgToken">Bot Token</label>
+        <input id="tgToken" type="password" autocomplete="new-password" placeholder="原机器人的 Token"></div>
+      <div class="field"><label for="tgProxy">Telegram 专用代理</label>
+        <input id="tgProxy" type="password" autocomplete="new-password" placeholder="http://主机:端口 或 socks5://主机:端口">
+        <p class="hint">只代理 Telegram。容器中的 127.0.0.1 指容器自身。支持用户名和密码，留空保留已保存值。</p></div>
+      <div class="field"><label for="tgGroup">指定群 ID</label>
+        <input id="tgGroup" type="text" placeholder="-100…"><p class="hint">与 NE 群白名单一致。留空停用群记录读取。</p></div>
+      <div class="field"><label for="tgPerson">私聊限定个人 ID（选填）</label>
+        <input id="tgPerson" type="text" inputmode="numeric" placeholder="Telegram 数字 ID">
+        <p class="hint">填写后仅回复此人，留空允许已绑定用户查询自己。不会把他人的积分发给指定 ID。</p></div>
+      <div class="field"><label for="tgLogin">信息卡登录地址（选填）</label>
+        <input id="tgLogin" placeholder="https://…" type="url"></div>
+      <div class="field"><label for="tgOn">我的信息 · 私聊回复</label>
+        <select id="tgOn"><option value="0">关闭</option><option value="1">开启</option></select>
+        <p class="hint">需先测试原 Bot 并在 NE 配置 nd_info 动作。开启后仅对新请求回复。</p></div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin:12px 0">
+        <label><input type="checkbox" style="width:auto" id="tgClearProxy"> 清除代理，改为直连</label>
+        <label><input type="checkbox" style="width:auto" id="tgClearToken"> 清除 Token</label></div>
+      <p id="tgNote" class="desc" role="status"></p>
+      <div class="conn-foot"><button class="btn ghost" id="tgTest">测试连接</button>
+        <button class="btn primary" id="tgSave">保存 Telegram 配置</button></div>
     </section>
   </div>
 
@@ -929,7 +944,7 @@ async function boot(){
  }catch(e){}
  try{await init()}catch(e){toast(esc(e.message))}
 }
-async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig()]);grantPreview();packetPreview();loadGroup(true)}
+async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig(),loadTelegram()]);grantPreview();packetPreview();loadGroup(true)}
 $("loginBtn").onclick=async()=>{try{await api("/admin/api/login","POST",{username:$("loginUser").value,password:$("loginPw").value});await init()}catch(e){$("loginErr").textContent=e.message}};
 $("loginPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
 $("setupBtn").onclick=async()=>{try{await api("/admin/api/setup","POST",{ne_base:$("sNe").value,ne_api_key:$("sNeKey").value,public_base:$("sPub").value,admin_user:$("sUser").value,admin_password:$("sPw").value});await init()}catch(e){$("setupErr").textContent=e.message}};
@@ -1116,6 +1131,34 @@ async function loadConfig(){const c=await api("/admin/api/config");
  setStatus("neStatus",!!(c.ne_base&&c.has_ne_api_key),c.ne_base&&c.has_ne_api_key?"已填写":"待填写");
  setStatus("publicStatus",!!c.public_base,c.public_base?"已填写":"待填写")}
 document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{const i=$(b.dataset.show);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"显示":"隐藏"});
+let tgVerified="";
+async function loadTelegram(){
+ const t=await api("/admin/api/telegram");
+ $("tgGroup").value=t.group;$("tgPerson").value=t.person;$("tgLogin").value=t.login;
+ $("tgToken").placeholder=t.has_token?"已保存，留空不修改":"填写原 Bot Token";
+ $("tgProxy").placeholder=t.has_proxy?"已保存，留空不修改":"http://主机:端口 或 socks5://主机:端口";
+ $("tgOn").value=t.enabled?"1":"0";tgVerified=t.bot;
+ setStatus("tgState",t.enabled,t.enabled?"@"+t.bot:"未启用");
+ $("tgNote").textContent=t.status||"测试仅验证机器人身份，不会发消息。"
+}
+for(const id of ["tgToken","tgProxy","tgClearToken","tgClearProxy"])$(id).oninput=()=>{tgVerified=""};
+async function telegramSubmit(test){
+ const b={group:$("tgGroup").value.trim(),person:$("tgPerson").value.trim(),login:$("tgLogin").value.trim(),
+  token:$("tgToken").value.trim(),proxy:$("tgProxy").value.trim(),enabled:$("tgOn").value==="1",
+  clear_token:$("tgClearToken").checked,clear_proxy:$("tgClearProxy").checked,verified:tgVerified,test};
+ $("tgSave").disabled=$("tgTest").disabled=true;
+ try{
+  if(b.clear_token&&b.token||b.clear_proxy&&b.proxy)throw Error("请勿同时清除和填写同一项");
+  if(!test&&b.enabled&&!tgVerified)throw Error("请先测试连接，核对机器人名称");
+  const r=await api("/admin/api/telegram","POST",b);
+  if(test){tgVerified=r.bot;$("tgNote").textContent="连接成功 @"+r.bot+"，核对后选择是否开启并保存。";return}
+  $("tgToken").value=$("tgProxy").value="";$("tgClearProxy").checked=$("tgClearToken").checked=false;
+  await loadTelegram();$("tgNote").textContent="Telegram 配置已保存";toast("Telegram 配置已保存")
+ }catch(e){$("tgNote").textContent=e.message}
+ finally{$("tgSave").disabled=$("tgTest").disabled=false}
+}
+$("tgTest").onclick=()=>telegramSubmit(true);
+$("tgSave").onclick=()=>telegramSubmit(false);
 function configBody(){return{user_base:$("userBase").value.trim(),ne_base:$("neUrl").value.trim(),ne_api_key:$("neKey").value.trim(),public_base:$("publicUrl").value.trim(),admin_user:$("adminUser").value.trim(),admin_password:$("adminPw").value}}
 async function testOne(target){const r=await api("/admin/api/config/test","POST",{target,...configBody()});
  setStatus(target+"Status",true,"连接正常");return r}
