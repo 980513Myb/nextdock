@@ -89,12 +89,16 @@ section{scroll-margin-top:16px}
 </style></head><body>
 <div id="login" class="hide"><h2>帧界积分后台</h2>
 <input id="lu" placeholder="管理员账号"><input id="lp" type="password" placeholder="密码">
-<button style="width:100%" onclick="login()">登录</button><p id="le" style="color:#c0392b"></p></div>
+<button style="width:100%" onclick="login()">登录</button><p id="le" style="color:#c0392b"></p>
+<div id="setup" class="hide"><h3>首次配置</h3>
+<input id="s_ne" placeholder="NE 地址 https://fb.framebase.top"><input id="s_key" type="password" placeholder="NE 智能体密钥">
+<input id="s_user" placeholder="管理员账号" value="admin"><input id="s_pw" type="password" placeholder="设置管理员密码（至少6位）">
+<button style="width:100%" onclick="setup()">保存并进入后台</button></div></div>
 <div id="app" class="hide">
 <aside class="side"><div class="logo"><span class="lic">分</span><span>帧界积分<small>Points Admin</small></span><span class="avatar">M</span></div>
-<nav class="nav" id="nav"><a href="#overview" class="on"><i>▦</i>概览</a><a href="#users"><i>👤</i>用户</a><a href="#grant"><i>🎁</i>发放</a><a href="#redeem"><i>⇄</i>兑换</a><a href="#ledger"><i>☰</i>流水</a><a href="#rules"><i>🛡</i>规则</a></nav>
+<nav class="nav" id="nav"><a href="#overview" class="on"><i>▦</i>概览</a><a href="#users"><i>👤</i>用户</a><a href="#grant"><i>🎁</i>发放</a><a href="#redeem"><i>⇄</i>兑换</a><a href="#ledger"><i>☰</i>流水</a><a href="#rules"><i>🛡</i>规则</a><a href="#config"><i>⚙</i>配置</a></nav>
 <div class="who">master<br>积分管理员 · 独立登录</div></aside>
-<main class="main"><h1 class="pt">积分管理后台</h1><p class="ps">签到 · 小游戏 · 兑换时长 — 仅「自备网盘」用户参加</p><p class="run"><span></span>容器运行中</p>
+<main class="main"><h1 class="pt">积分管理后台</h1><p class="ps">签到 · 小游戏 · 兑换时长 — 仅「非均衡负载」用户参加</p><p class="run"><span></span>容器运行中</p>
 <section id="overview"><div class="cards" id="kpis"></div>
 <div class="sec"><h2>近 7 日签到人数</h2><div class="bar" id="week"></div></div></section>
 <section class="sec" id="users"><h2>用户积分</h2>
@@ -106,7 +110,7 @@ section{scroll-margin-top:16px}
 <div class="row"><input id="gamt" type="number" placeholder="每人积分" style="width:130px">
 <input id="gnote" placeholder="说明，如：中秋快乐" style="flex:1;min-width:160px">
 <button class="ghost" onclick="grant(true)">预览</button><button onclick="grant(false)">确认发放</button></div>
-<p id="gmsg" style="color:#68778a">默认发给全部自备网盘用户，流水带说明。</p></section>
+<p id="gmsg" style="color:#68778a">默认发给全部非均衡负载用户（均衡负载不发），流水带说明。</p></section>
 <section class="sec" id="redeem"><h2>兑换记录</h2><div id="reds"></div></section>
 <section class="sec" id="ledger"><h2>积分流水</h2><div id="leds"></div></section>
 <section class="sec" id="rules"><h2>规则设置</h2>
@@ -119,8 +123,20 @@ section{scroll-margin-top:16px}
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="addTier()">+ 增加档位</button>
 <button onclick="saveConfig()">保存规则（立即生效）</button><span id="cfgmsg" style="color:#12805c"></span></div>
 <h2 style="margin-top:22px">规则与资格</h2>
-<p>每日签到 +10，连续 3 天奖 +10，连续 7 天奖 +20（不叠加）。兑换 100分=7天 / 300=30天 / 1800=180天 / 3600=360天，到期日叠加延长。积分永久有效。仅自备网盘用户参加，其他分组隐藏；移出分组积分隐藏，回来恢复。</p>
+<p>每日签到 +10，连续 3 天奖 +10，连续 7 天奖 +20（不叠加）。兑换 100分=7天 / 300=30天 / 1800=180天 / 3600=360天，到期日叠加延长。积分永久有效。仅非均衡负载用户可签到/玩游戏/兑换，均衡负载用户页面灰色无法点击；积分存容器，NE 页面同步显示。</p>
 <div class="cards" id="groups"></div></section>
+<section class="sec" id="config"><h2>容器配置（网页填写，存容器 data）</h2>
+<div class="row"><label style="flex:1 1 100%">NE 地址 <input id="cfg_ne_base" placeholder="https://fb.framebase.top" style="width:100%"></label>
+<label style="flex:1 1 100%">NE 智能体密钥 <input id="cfg_ne_key" type="password" placeholder="留空不修改" style="width:100%"></label>
+<label>管理员账号 <input id="cfg_admin_user"></label>
+<label>新管理员密码 <input id="cfg_admin_pw" type="password" placeholder="留空不修改"></label></div>
+<div class="row" style="margin-top:10px"><button onclick="saveWebConfig()">保存配置</button><span id="webcfgmsg" style="color:#12805c"></span></div>
+<p style="color:#68778a">密钥只存容器 data 目录，不进 NE 页面、不进镜像。</p>
+<h3>积分数据备份</h3>
+<div class="row"><button onclick="location.href='/admin/api/backup.json'">一键导出备份</button>
+<label class="ghost" style="padding:12px 16px;border:1px solid #d8dee6;border-radius:10px;cursor:pointer;font-weight:700">一键导入备份<input id="bkfile" type="file" accept=".json,application/json" class="hide" onchange="importBackup(this)"></label>
+<span id="bkmsg" style="color:#12805c"></span></div>
+<p style="color:#68778a">导出含用户积分/流水/签到/游戏/兑换/规则，不含密钥和管理员密码。导入会覆盖现有积分数据（保留当前密钥与管理员），请先导出一份再导入。</p></section>
 </main></div>
 <dialog id="adj"><h3 id="adjtitle">调整积分</h3>
 <input id="adjamt" type="number" placeholder="数量（正加负减）" style="width:100%;margin:8px 0">
@@ -136,20 +152,20 @@ async function login(){try{await api("/admin/api/login","POST",{username:$("lu")
  catch(e){$("le").textContent=e.message}}
 async function init(){$("login").classList.add("hide");$("app").classList.remove("hide");
  const o=await api("/admin/api/overview");
- $("kpis").innerHTML=[["自备网盘用户",o.eligible+" 人","全站 "+o.total_users+" 人，其余入口隐藏","可参加",""],
+ $("kpis").innerHTML=[["非均衡负载用户",o.eligible+" 人","全站 "+o.total_users+" 人，均衡负载灰色不可签到","可参加",""],
  ["总积分池",o.points_pool.toLocaleString()+" 分","当前积分合计","未兑换","gold"],["今日签到",o.today_checkin+" / "+o.eligible+" 人","签到率 "+(o.eligible?Math.round(o.today_checkin/o.eligible*100):0)+"%","每日 +10","blue"],
  ["今日兑换",o.today_redeem_count+" 笔 · "+o.today_redeem_points+" 分","延到期日","延到期日","grey"]]
  .map(x=>`<div class="card"><div class="t">${x[0]}<span class="badge ${x[4]}">${x[3]}</span></div><div class="v">${x[1]}</div><div class="s">${x[2]}</div></div>`).join("");
  const mx=Math.max(1,...o.week.map(x=>x.n));
  $("week").innerHTML=o.week.map((x,i)=>{const wd="日一二三四五六"[new Date(x.day+"T00:00").getDay()];return `<div class="col"><span>${x.n}</span><div class="fill${i===o.week.length-1?" today":""}" style="height:${Math.max(8,x.n/mx*100)}%"></div><em>${i===o.week.length-1?"今天":"周"+wd}</em></div>`}).join("");
- $("groups").innerHTML=Object.entries(o.groups).map(([k,v])=>`<div class="card"><div class="v">${v} 人</div><div class="s">${k}${k==="自备网盘"?" · 可参加":" · 隐藏"}</div></div>`).join("");
+ $("groups").innerHTML=Object.entries(o.groups).map(([k,v])=>`<div class="card"><div class="v">${v} 人</div><div class="s">${k}${false?" · 可参加":" · 隐藏"}</div></div>`).join("");
  const c=o.config;$("cfg_checkin").value=c.checkin_points;$("cfg_s3").value=c.streak3_bonus;
  $("cfg_s7").value=c.streak7_bonus;
  $("tierrows").innerHTML="";c.tiers.forEach(t=>addTier(t.cost,t.days));
  loadUsers();loadReds()}
 async function loadUsers(){const d=await api("/admin/api/users?search="+encodeURIComponent($("search").value));
  $("utbody").innerHTML=d.users.map(u=>`<tr><td><b>${u.username}</b></td>
- <td><span class="badge ${u.template==="自备网盘"?"":"grey"}">${u.template||"N/A"}</span></td>
+ <td><span class="badge ${u.eligible?"":"grey"}">${u.template||"N/A"}</span></td>
  <td data-l="当前积分"><b>${u.points}</b></td><td data-l="连续签到">${u.streak} 天</td><td data-l="累计获得">${u.gained}</td><td data-l="累计兑换">${u.redeemed}</td>
  <td data-l="最后签到">${u.last_checkin||"-"}</td><td class="ops"><button onclick="openAdj('${u.username}')">调整积分</button>
  <button class="ghost" onclick="showLedger('${u.username}')">看流水</button></td></tr>`).join("")}
@@ -177,5 +193,14 @@ async function saveConfig(){const tiers=[...document.querySelectorAll("#tierrows
  streak7_bonus:+$("cfg_s7").value,redeem_tiers:tiers});
  $("cfgmsg").textContent="已保存，立即生效"}
 document.querySelectorAll("#nav a").forEach(a=>a.onclick=()=>{document.querySelectorAll("#nav a").forEach(x=>x.classList.remove("on"));a.classList.add("on")});
-init().catch(()=>{});
+async function setup(){try{await api("/admin/api/setup","POST",{ne_base:$("s_ne").value,ne_api_key:$("s_key").value,admin_user:$("s_user").value,admin_password:$("s_pw").value});init()}catch(e){$("le").textContent=e.message}}
+async function loadWebConfig(){try{const c=await api("/admin/api/config");$("cfg_ne_base").value=c.ne_base||"";$("cfg_admin_user").value=c.admin_user||"";$("cfg_ne_key").placeholder=c.has_ne_api_key?"已保存，留空不修改":"未填写"}catch(e){}}
+async function saveWebConfig(){await api("/admin/api/config","POST",{ne_base:$("cfg_ne_base").value,ne_api_key:$("cfg_ne_key").value,admin_user:$("cfg_admin_user").value,admin_password:$("cfg_admin_pw").value});$("cfg_ne_key").value="";$("cfg_admin_pw").value="";$("webcfgmsg").textContent="已保存到容器";loadWebConfig()}
+async function importBackup(inp){const f=inp.files[0];if(!f)return;
+ if(!confirm("导入将覆盖现有积分数据，确定？")){inp.value="";return}
+ try{const backup=JSON.parse(await f.text());const d=await api("/admin/api/backup/import","POST",{backup});
+ $("bkmsg").textContent="导入成功："+Object.entries(d.counts).map(([k,v])=>k+" "+v).join("，");init()}
+ catch(e){$("bkmsg").textContent="导入失败："+e.message}inp.value=""}
+fetch("/admin/api/config/status").then(r=>r.json()).then(c=>{if(!c.configured){$("login").classList.remove("hide");$("setup").classList.remove("hide");if(c.ne_base)$("s_ne").value=c.ne_base}}).catch(()=>{});
+init().then(loadWebConfig).catch(()=>{});
 </script></body></html>

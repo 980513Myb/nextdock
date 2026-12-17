@@ -2,7 +2,7 @@
 """帧界积分容器：NextEmby 积分账本（页面签到/兑换/管理后台）。
 仅用 Python 标准库。积分真值只在本容器 SQLite，NE 页面只做前台。
 """
-import csv, hashlib, hmac, io, json, os, re, sqlite3, threading, time
+import csv, hashlib, hmac, io, json, os, random, re, secrets, sqlite3, threading, time
 import urllib.request, urllib.error
 from datetime import datetime, timedelta, date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,7 +25,7 @@ ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")    # 必填，部署时在 compose 里改
 ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "") or ADMIN_PASSWORD or "change-me"
 
-ELIGIBLE_TEMPLATE = "自备网盘"
+ELIGIBLE_LABEL = "非均衡负载"
 REDEEM_TIERS = {100: 7, 300: 30, 1800: 180, 3600: 360}   # 积分 -> 天数
 CHECKIN_POINTS, STREAK3_BONUS, STREAK7_BONUS = 10, 10, 20
 
@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS redemptions(
   id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, points_cost INTEGER, days INTEGER,
   old_expiry TEXT, new_expiry TEXT, status TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS game_plays(
+  username TEXT, day TEXT, kind TEXT, points INTEGER, created_at TEXT,
+  PRIMARY KEY(username, day));
 """
 def init_db():
     with _db_lock, db() as c:
@@ -71,6 +74,43 @@ def get_setting(k, default=""):
 def set_setting(k, v):
     with _db_lock, db() as c:
         c.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, str(v)))
+
+# ---- 网页配置（存 data/points.db settings，环境变量仅作首次兜底） ----
+def cfg_ne_base(): return (get_setting("cfg_ne_base") or NE_BASE).rstrip("/")
+def cfg_ne_key(): return get_setting("cfg_ne_api_key") or NE_API_KEY
+def cfg_admin_user(): return get_setting("cfg_admin_user") or ADMIN_USER
+def _hash_pw(pw, salt=None):
+    salt = salt or secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 120000).hex()
+    return f"{salt}${h}"
+def admin_configured(): return bool(get_setting("cfg_admin_pass_hash") or ADMIN_PASSWORD)
+def check_admin_pw(user, pw):
+    if user != cfg_admin_user(): return False
+    stored = get_setting("cfg_admin_pass_hash")
+    if stored:
+        try: return hmac.compare_digest(_hash_pw(pw, stored.split("$")[0]), stored)
+        except Exception: return False
+    return bool(ADMIN_PASSWORD) and hmac.compare_digest(pw, ADMIN_PASSWORD)
+def cfg_admin_secret():
+    v = get_setting("cfg_admin_secret")
+    if not v:
+        v = ADMIN_SECRET if ADMIN_SECRET != "change-me" else secrets.token_hex(32)
+        set_setting("cfg_admin_secret", v)
+    return v
+def save_web_config(body, first=False):
+    if body.get("ne_base") is not None:
+        v = str(body["ne_base"]).strip().rstrip("/")
+        if v and not v.startswith(("http://","https://")): raise BizError("NE 地址需以 http:// 或 https:// 开头")
+        if v: set_setting("cfg_ne_base", v)
+    if body.get("ne_api_key"): set_setting("cfg_ne_api_key", str(body["ne_api_key"]).strip())
+    if body.get("admin_user"): set_setting("cfg_admin_user", str(body["admin_user"]).strip())
+    if body.get("admin_password"):
+        if len(str(body["admin_password"])) < 6: raise BizError("管理员密码至少 6 位")
+        set_setting("cfg_admin_pass_hash", _hash_pw(str(body["admin_password"])))
+    cfg_admin_secret(); _ne_cache["at"] = 0
+def masked_config():
+    return {"configured": admin_configured(), "ne_base": cfg_ne_base(),
+            "has_ne_api_key": bool(cfg_ne_key()), "admin_user": cfg_admin_user()}
 
 # 可配置规则（后台设置页改，存 settings 表，立即生效）
 CONFIG_DEFAULTS = {"checkin_points": 10, "streak3_bonus": 10, "streak7_bonus": 20}
@@ -105,16 +145,18 @@ def add_points(c, username, delta, reason, note="", ref_id=""):
 
 # ---------------- NE 接口 ----------------
 _ne_cache = {"at": 0, "users": {}}
-def ne_request(method, path, body=None, cookie=None, api_key=False, timeout=20):
+def ne_request(method, path, body=None, cookie=None, api_key=False, timeout=20, auth=None):
     if NE_MOCK:
         return mock_ne(method, path, body, cookie)
     headers = {"Content-Type": "application/json"}
     if api_key:
-        headers["Authorization"] = "Bearer " + NE_API_KEY
+        headers["Authorization"] = "Bearer " + cfg_ne_key()
     if cookie:
         headers["Cookie"] = cookie
+    if auth:
+        headers["Authorization"] = auth
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(NE_BASE + path, data=data, method=method, headers=headers)
+    req = urllib.request.Request(cfg_ne_base() + path, data=data, method=method, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode() or "{}")
 
@@ -156,16 +198,19 @@ def ne_all_users(force=False):
     _ne_cache.update(at=time.time(), users=users)
     return users
 
-def eligible(username):
-    u = ne_all_users().get(username)
-    return bool(u and u.get("template") == ELIGIBLE_TEMPLATE)
+def is_load_balance(u):
+    if not u: return False
+    vals = " ".join(str(v) for v in u.values() if isinstance(v, (str, int)))
+    return any(k in vals for k in ("load_balance", "负载均衡", "均衡负载"))
+def eligible_user(u): return bool(u) and not is_load_balance(u)
+def eligible(username): return eligible_user(ne_all_users().get(username))
 
-def verify_ne_identity(cookie_header):
+def verify_ne_identity(cookie_header, auth=None):
     """转发 NE 会话 cookie 调 /api/user/info，返回 user dict 或 None。"""
     if not cookie_header:
         return None
     try:
-        r = ne_request("GET", "/api/user/info", cookie=cookie_header)
+        r = ne_request("GET", "/api/user/info", cookie=cookie_header, auth=auth)
         u = r.get("user") or {}
         return u if u.get("username") else None
     except Exception:
@@ -177,7 +222,7 @@ class BizError(Exception):
 
 def require_eligible(username):
     if not eligible(username):
-        raise BizError("当前分组无积分资格（仅自备网盘用户参加）")
+        raise BizError("均衡负载用户不能签到（仅非均衡负载用户参加）")
 
 def do_checkin(username, source="web", day=None):
     require_eligible(username)
@@ -223,29 +268,76 @@ def do_redeem(username, cost):
     old = parse_expiry(old_raw)
     base = max(old, today()) if old else today()   # 已过期从今天算
     new = base + timedelta(days=days)              # 叠加：3号兑7天 -> 10号
-    # 积分账本在 NE extension-storage，容器只放密钥：不查容器余额、不扣容器积分，
-    # 页面负责扣分，容器只校验身份/资格/档位后延到期并记兑换记录。
+    # 积分存容器：先扣分，NE 延到期失败自动退回
+    with _db_lock, db() as c:
+        u = ensure_user(c, username)
+        if u["points"] < cost: raise BizError(f"积分不足，还差 {cost-u['points']} 分")
+        bal = add_points(c, username, -cost, "redeem", f"兑换 {days} 天", "")
+        c.commit()
     try:
         r = ne_request("POST", "/api/users/batch_expiry",
                        {"users": [{"username": username, "expiry_date": str(new)}]}, api_key=True)
         if r.get("status") not in ("success", None) and not r.get("count"):
             raise BizError("NE 延到期失败")
-    except BizError:
-        raise
     except Exception as e:
-        raise BizError(f"NE 延到期失败：{e}")
+        with _db_lock, db() as c:
+            add_points(c, username, cost, "redeem_refund", "兑换失败退回", ""); c.commit()
+        raise BizError(f"NE 延到期失败，积分已退回：{e}")
     with _db_lock, db() as c:
         ensure_user(c, username)
         c.execute("INSERT INTO redemptions(username,points_cost,days,old_expiry,new_expiry,status,created_at) VALUES(?,?,?,?,?,'ok',?)",
                   (username, cost, days, str(old_raw), str(new), ts()))
         c.commit()
     _ne_cache["at"] = 0
-    return {"days": days, "old_expiry": str(old_raw), "new_expiry": str(new)}
+    return {"days": days, "old_expiry": str(old_raw), "new_expiry": str(new), "balance": bal}
+
+QUIZ = [("一只船在海上漂流，船长和老虎同行","少年派的奇幻漂流",["少年派的奇幻漂流","泰坦尼克号","荒岛余生","加勒比海盗"]),
+("梦境里盗取秘密，陀螺分不清现实","盗梦空间",["星际穿越","盗梦空间","黑客帝国","源代码"]),
+("小男孩在游乐园变成鬼魂后长大","寻梦环游记",["寻梦环游记","飞屋环游记","玩具总动员","怪兽电力公司"]),
+("机器人清扫地球并爱上探测机器人","机器人总动员",["机器人总动员","超能陆战队","疯狂动物城","头脑特工队"]),
+("魔法学校、伤疤男孩与黑魔王","哈利波特",["指环王","纳尼亚传奇","哈利波特","霍比特人"]),
+("外星人骑自行车飞过月亮","E.T.",["E.T.","阿凡达","侏罗纪公园","星球大战"]),
+("黑帮家族的教父与权力传承","教父",["美国往事","教父","疤面煞星","好家伙"]),
+("钢琴家在船上出生从未下船","海上钢琴师",["海上钢琴师","爆裂鼓手","放牛班的春天","音乐之声"]),
+("警官与卧底互相潜伏多年","无间道",["无间道","窃听风云","寒战","使徒行者"]),
+("小女孩误入神灵浴场工作","千与千寻",["龙猫","千与千寻","哈尔的移动城堡","天空之城"])]
+def quiz_question(username):
+    require_eligible(username)
+    i = random.randrange(len(QUIZ)); q = QUIZ[i]
+    opts = q[2][:]
+    # 固定种子洗牌保证同一题选项稳定
+    random.Random(i * 7 + 1).shuffle(opts)
+    tok = hmac.new(cfg_admin_secret().encode(), f"{username}:{today()}:{i}".encode(), hashlib.sha256).hexdigest()[:16]
+    return {"id": i, "question": q[0], "options": opts, "token": tok}
+def do_game(username, kind, answer=None, qid=None, token=None):
+    require_eligible(username)
+    if kind not in ("wheel", "scratch", "quiz"): raise BizError("游戏不存在")
+    if kind == "wheel": pts, note = random.choice([0,5,10,5,15,10,20]), "幸运转盘"
+    elif kind == "scratch": pts, note = random.randint(0,10), "刮刮乐"
+    else:
+        try: i = int(qid)
+        except Exception: raise BizError("题目无效")
+        if not (0 <= i < len(QUIZ)): raise BizError("题目无效")
+        exp = hmac.new(cfg_admin_secret().encode(), f"{username}:{today()}:{i}".encode(), hashlib.sha256).hexdigest()[:16]
+        if not token or not hmac.compare_digest(str(token), exp): raise BizError("题目已过期，请重新开始")
+        ok_ans = answer == QUIZ[i][1]
+        pts, note = (5 if ok_ans else 0), ("猜电影答对" if ok_ans else "猜电影答错")
+    with _db_lock, db() as c:
+        ensure_user(c, username)
+        if c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone():
+            raise BizError("今日小游戏已玩")
+        c.execute("INSERT INTO game_plays VALUES(?,?,?,?,?)", (username, str(today()), kind, pts, ts()))
+        bal = add_points(c, username, pts, "game", note, kind) if pts else ensure_user(c, username)["points"]
+        if not pts:
+            c.execute("INSERT INTO ledger(username,delta,balance_after,reason,note,ref_id,created_at) VALUES(?,0,?,'game',?,?,?)",
+                      (username, bal, note, kind, ts()))
+        c.commit()
+    return {"kind": kind, "points": pts, "balance": bal, "note": note}
 
 def batch_grant(amount, note, usernames=None):
-    """节日批量发放：默认全部自备网盘用户。返回 (人数, 总分)。"""
+    """节日批量发放：默认全部非均衡负载用户。"""
     if usernames is None:
-        usernames = [n for n, u in ne_all_users(force=True).items() if u.get("template") == ELIGIBLE_TEMPLATE]
+        usernames = [n for n, u in ne_all_users(force=True).items() if eligible_user(u)]
     with _db_lock, db() as c:
         for n in usernames:
             add_points(c, n, amount, "festival", note or "节日发放", "")
@@ -270,12 +362,51 @@ def user_overview(username):
             week.append({"day": str(d), "weekday": i + 1, "checked": str(d) in done, "is_today": d == today()})
         ledger = [dict(r) for r in c.execute(
             "SELECT delta,balance_after,reason,note,created_at FROM ledger WHERE username=? ORDER BY id DESC LIMIT 30", (username,))]
-    return {"username": username, "eligible": ne_u.get("template") == ELIGIBLE_TEMPLATE,
+    return {"username": username, "eligible": eligible_user(ne_u), "load_balance": is_load_balance(ne_u),
             "template": ne_u.get("template"), "expiry_date": ne_u.get("expiry_date"),
             "points": u["points"], "streak": u["streak"],
-            "checked_today": u["last_checkin"] == str(today()), "week": week,
+            "checked_today": u["last_checkin"] == str(today()), "week": week, "game_played_today": bool(c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone()),
             "config": public_config(), "tiers": public_config()["tiers"],
             "ledger": ledger}
+
+BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays"]
+BACKUP_SECRET_KEYS = {"cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret"}
+def export_backup():
+    with db() as c:
+        data = {t: [dict(r) for r in c.execute(f"SELECT * FROM {t}")] for t in BACKUP_TABLES}
+        data["settings"] = [dict(r) for r in c.execute("SELECT * FROM settings") if r["key"] not in BACKUP_SECRET_KEYS]
+    return {"app":"nextdock","version":1,"exported_at":ts(),"data":data}
+def import_backup(payload):
+    if not isinstance(payload, dict) or payload.get("app") != "nextdock" or not isinstance(payload.get("data"), dict):
+        raise BizError("备份文件格式不对")
+    data = payload["data"]
+    counts = {}
+    with _db_lock, db() as c:
+        try:
+            for t in BACKUP_TABLES + ["settings"]:
+                rows = data.get(t) or []
+                if not isinstance(rows, list): raise BizError(f"备份 {t} 格式不对")
+                cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
+                if t == "settings":
+                    rows = [r for r in rows if r.get("key") not in BACKUP_SECRET_KEYS]
+                    # 保留现有密钥/管理员配置，只恢复规则类设置
+                    c.execute("DELETE FROM settings WHERE key NOT IN (%s)" % ",".join("?"*len(BACKUP_SECRET_KEYS)), tuple(BACKUP_SECRET_KEYS))
+                else:
+                    c.execute(f"DELETE FROM {t}")
+                for r in rows:
+                    if not isinstance(r, dict): raise BizError(f"备份 {t} 行格式不对")
+                    use = [k for k in cols if k in r]
+                    if not use: continue
+                    c.execute(f"INSERT OR REPLACE INTO {t}({','.join(use)}) VALUES({','.join('?'*len(use))})",
+                              [r[k] for k in use])
+                counts[t] = len(rows)
+            c.commit()
+        except BizError:
+            c.rollback(); raise
+        except Exception as e:
+            c.rollback(); raise BizError(f"导入失败，已回滚：{e}")
+    _ne_cache["at"] = 0
+    return counts
 
 # ---------------- HTTP 服务 ----------------
 _rate = {}
@@ -287,14 +418,14 @@ def rate_ok(key, limit=60):
 
 def admin_token():
     exp = str(int(time.time()) + 7 * 86400)
-    sig = hmac.new(ADMIN_SECRET.encode(), exp.encode(), hashlib.sha256).hexdigest()
+    sig = hmac.new(cfg_admin_secret().encode(), exp.encode(), hashlib.sha256).hexdigest()
     return f"{exp}.{sig}"
 def admin_ok(cookie_header):
     try:
         tok = SimpleCookie(cookie_header or "")["points_admin"].value
         exp, sig = tok.split(".")
         return int(exp) > time.time() and hmac.compare_digest(
-            sig, hmac.new(ADMIN_SECRET.encode(), exp.encode(), hashlib.sha256).hexdigest())
+            sig, hmac.new(cfg_admin_secret().encode(), exp.encode(), hashlib.sha256).hexdigest())
     except Exception:
         return False
 
@@ -305,6 +436,10 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
+        self.send_header("Access-Control-Allow-Credentials", "true")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers(); self.wfile.write(body)
@@ -317,10 +452,20 @@ class Handler(BaseHTTPRequestHandler):
     def identity(self):
         # 容器挂在 fb.framebase.top 同域名下，浏览器自动带 NE 会话 cookie
         cookie = self.headers.get("Cookie", "")
+        auth = self.headers.get("Authorization", "")
+        if auth.startswith("Bearer ") and "emby_token" not in cookie:
+            cookie = (cookie + "; " if cookie else "") + "emby_token=" + auth[7:]
         if NE_MOCK and self.headers.get("X-Mock-User"):
             cookie = "mock=" + self.headers["X-Mock-User"]
-        return verify_ne_identity(cookie)
+        return verify_ne_identity(cookie, self.headers.get("Authorization"))
 
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
+        self.send_header("Access-Control-Allow-Credentials", "true")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.end_headers()
     def do_GET(self):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
@@ -330,6 +475,12 @@ class Handler(BaseHTTPRequestHandler):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers(); return self.wfile.write(body)
+            if p.path == "/admin/api/config/status":
+                return self.send_json(masked_config())
+            if p.path == "/points/game/question":
+                u = self.identity()
+                if not u: return self.send_json({"error": "未登录"}, 401)
+                return self.send_json(quiz_question(u["username"]))
             if p.path == "/points/me":
                 u = self.identity()
                 if not u: return self.send_json({"error": "未登录"}, 401)
@@ -350,8 +501,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "请求太频繁"}, 429)
         body = self.read_json()
         try:
+            if p.path == "/admin/api/setup":
+                if admin_configured(): return self.send_json({"error": "已配置，请登录后修改"}, 400)
+                if not body.get("admin_password"): return self.send_json({"error": "请设置管理员密码"}, 400)
+                save_web_config(body, first=True)
+                return self.send_json({"ok": True, **masked_config()}, headers={
+                    "Set-Cookie": f"points_admin={admin_token()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"})
             if p.path == "/admin/api/login":
-                if ADMIN_PASSWORD and body.get("username") == ADMIN_USER and hmac.compare_digest(str(body.get("password", "")), ADMIN_PASSWORD):
+                if check_admin_pw(str(body.get("username", "")), str(body.get("password", ""))):
                     return self.send_json({"ok": True}, headers={
                         "Set-Cookie": f"points_admin={admin_token()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"})
                 return self.send_json({"error": "账号或密码错误"}, 401)
@@ -361,6 +518,8 @@ class Handler(BaseHTTPRequestHandler):
                 name = u["username"]
                 if p.path == "/points/checkin":
                     return self.send_json(do_checkin(name, "web"))
+                if p.path == "/points/game":
+                    return self.send_json(do_game(name, body.get("kind",""), body.get("answer"), body.get("id"), body.get("token")))
                 if p.path == "/points/redeem":
                     return self.send_json(do_redeem(name, int(body.get("cost", 0))))
             if p.path.startswith("/admin/api/"):
@@ -375,9 +534,11 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 管理后台 API ----
     def admin_get(self, path, q):
+        if path == "/admin/api/config":
+            return self.send_json(masked_config())
         if path == "/admin/api/overview":
             ne = ne_all_users()
-            elig = [n for n, u in ne.items() if u.get("template") == ELIGIBLE_TEMPLATE]
+            elig = [n for n, u in ne.items() if eligible_user(u)]
             with db() as c:
                 pool = c.execute("SELECT COALESCE(SUM(points),0) s FROM users").fetchone()["s"]
                 today_n = c.execute("SELECT COUNT(*) n FROM checkins WHERE day=?", (str(today()),)).fetchone()["n"]
@@ -406,7 +567,7 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 r = rows.get(name, {})
                 out.append({"username": name, "template": u.get("template"), "expiry_date": u.get("expiry_date"),
-                    "points": r.get("points", 0), "streak": r.get("streak", 0),
+                    "eligible": eligible_user(u), "load_balance": is_load_balance(u), "points": r.get("points", 0), "streak": r.get("streak", 0),
                     "last_checkin": r.get("last_checkin"),
                     "gained": (agg.get(name) or {}).get("gained") or 0,
                     "redeemed": (agg.get(name) or {}).get("redeemed") or 0})
@@ -423,6 +584,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/api/redemptions":
             with db() as c:
                 return self.send_json({"redemptions": [dict(r) for r in c.execute("SELECT * FROM redemptions ORDER BY id DESC LIMIT 100")]})
+        if path == "/admin/api/backup.json":
+            body = json.dumps(export_backup(), ensure_ascii=False, indent=1).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", f"attachment; filename=nextdock-backup-{today()}.json")
+            self.end_headers(); return self.wfile.write(body)
         if path == "/admin/api/export.csv":
             buf = io.StringIO(); w = csv.writer(buf)
             w.writerow(["username", "template", "points", "streak", "last_checkin", "expiry_date"])
@@ -441,12 +608,18 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def admin_post(self, path, body):
+        if path == "/admin/api/backup/import":
+            payload = body.get("backup") if isinstance(body, dict) and "backup" in body else body
+            return self.send_json({"ok": True, "counts": import_backup(payload)})
+        if path == "/admin/api/config":
+            save_web_config(body)
+            return self.send_json({"ok": True, **masked_config()})
         if path == "/admin/api/adjust":
             bal = adjust_points(body["username"], int(body["delta"]), body.get("note", ""))
             return self.send_json({"ok": True, "balance": bal})
         if path == "/admin/api/batch-grant":
             amount, note = int(body["amount"]), body.get("note", "")
-            names = [n for n, u in ne_all_users(force=True).items() if u.get("template") == ELIGIBLE_TEMPLATE]
+            names = [n for n, u in ne_all_users(force=True).items() if eligible_user(u)]
             if body.get("preview"):
                 return self.send_json({"preview": True, "count": len(names), "total": amount * len(names)})
             n, total = batch_grant(amount, note, names)

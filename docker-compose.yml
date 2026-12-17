@@ -1,21 +1,14 @@
-# nextdock 积分容器（群晖 DSM Container Manager 导入用）
-# 部署前改：ADMIN_PASSWORD、NE_API_KEY。
 services:
   nextdock:
-    build: .
-    image: nextdock:latest
+    image: mouyanbin/nextdock:latest
     container_name: nextdock
     restart: unless-stopped
     ports:
-      - "8787:8787"          # 左边是 NAS 端口，被占用就改左边，如 "18787:8787"
+      - "8787:8787"
     volumes:
-      - /volume1/docker/nextdock/data:/data
+      - ./data:/data
     environment:
       TZ: Asia/Shanghai
       PORT: "8787"
       DATA_DIR: /data
-      NE_BASE: https://fb.framebase.top
-      NE_API_KEY: "在这里填NE智能体接口密钥"
-      ADMIN_USER: admin
-      ADMIN_PASSWORD: "在这里改管理员密码"
-      ADMIN_SECRET: "随便填一串长随机字符"
+    # NE 地址/密钥/管理员首次打开 http://NAS:8787 在网页填写，存 ./data，不用改这里

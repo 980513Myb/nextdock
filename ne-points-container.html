@@ -1,0 +1,36 @@
+<!-- NE 积分页片段：积分存容器，改 __POINTS_BASE__ 为容器地址（如 https://fb.framebase.top/points 或容器域名） -->
+<div id="ne-points-card"></div>
+<script>
+(()=>{const BASE='__POINTS_BASE__';const R=document.getElementById('ne-points-card');
+const tok=()=>new URLSearchParams(location.search).get('token')||localStorage.getItem('emby_token')||'';
+const api=(p,m,b)=>fetch(BASE+p,{method:m||'GET',credentials:'include',headers:{'Content-Type':'application/json',...(tok()?{Authorization:'Bearer '+tok()}:{})},body:b?JSON.stringify(b):undefined}).then(async r=>{let j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||r.status);return j});
+let me=null;
+function render(msg){if(!me){R.innerHTML='<div style="padding:20px">积分加载中…</div>';return}
+ const grey=!me.eligible;
+ R.innerHTML=`<div style="background:#fff;border-radius:20px;padding:20px;max-width:760px;margin:16px auto;${grey?'filter:grayscale(1);opacity:.55;pointer-events:none':''}">
+ <h2>积分签到 ${grey?'<small>均衡负载用户不能签到</small>':''}</h2>
+ <div style="font-size:44px;font-weight:800">${me.points} <small style="font-size:16px">分</small></div>
+ <p>连续签到 ${me.streak} 天 · ${me.checked_today?'今日已签':'今日未签'} · 小游戏${me.game_played_today?'今日已玩':'每日三选一'}</p>
+ ${msg?`<p>${msg}</p>`:''}
+ <button id="np-ci" ${grey||me.checked_today?'disabled':''} style="width:100%;padding:14px;border:0;border-radius:12px;background:#0db39e;color:#fff;font-weight:700">${me.checked_today?'今日已签到':'立即签到 +10'}</button>
+ <div style="display:flex;gap:10px;margin-top:12px">
+  <button data-g="wheel" ${grey||me.game_played_today?'disabled':''} style="flex:1;padding:12px">幸运转盘</button>
+  <button data-g="quiz" ${grey||me.game_played_today?'disabled':''} style="flex:1;padding:12px">猜电影</button>
+  <button data-g="scratch" ${grey||me.game_played_today?'disabled':''} style="flex:1;padding:12px">刮刮乐</button></div>
+ <div id="np-play"></div>
+ <h3>兑换时长</h3><div style="display:flex;gap:10px;flex-wrap:wrap">${me.tiers.map(t=>`<button data-r="${t.cost}" ${grey||me.points<t.cost?'disabled':''} style="padding:12px">${t.cost}分=${t.days}天${me.points<t.cost?`（还差${t.cost-me.points}）`:''}</button>`).join('')}</div>
+ <h3>流水</h3>${me.ledger.map(l=>`<p>${l.created_at} ${l.delta>0?'+':''}${l.delta} ${l.note||l.reason} · 余额 ${l.balance_after}</p>`).join('')||'<p>暂无</p>'}
+ <p style="color:#68778a">规则：签到+10，连3天+10、连7天+20（不叠加）；积分永久有效，存容器同步；仅非均衡负载用户可签到。</p></div>`;
+ const ci=document.getElementById('np-ci');if(ci)ci.onclick=()=>act(api('/points/checkin','POST',{}),'签到成功');
+ R.querySelectorAll('[data-g]').forEach(x=>x.onclick=()=>game(x.dataset.g));
+ R.querySelectorAll('[data-r]').forEach(x=>x.onclick=()=>{if(confirm('确认兑换？'))act(api('/points/redeem','POST',{cost:+x.dataset.r}),'兑换成功')});}
+async function load(msg){me=await api('/points/me');render(msg)}
+async function act(p,ok){try{let r=await p;await load(ok+(r.points?' +'+r.points+'分':''))}catch(e){render(e.message)}}
+async function game(kind){if(kind!=='quiz')return act(api('/points/game','POST',{kind}),'小游戏完成');
+ try{let q=await api('/points/game/question');let box=document.getElementById('np-play');
+ box.innerHTML=`<p>${q.question}</p>`+q.options.map(o=>`<button data-a="${o}" style="margin:4px;padding:10px">${o}</button>`).join('');
+ box.querySelectorAll('[data-a]').forEach(x=>x.onclick=()=>act(api('/points/game','POST',{kind:'quiz',id:q.id,token:q.token,answer:x.dataset.a}),'猜电影完成'));
+ }catch(e){render(e.message)}}
+load().catch(e=>{R.innerHTML='<div style="padding:20px">积分加载失败：'+e.message+'</div>'});
+})();
+</script>
