@@ -396,23 +396,26 @@ def do_checkin(username, source="web", day=None):
     require_eligible(username)
     day = day or today()
     with _db_lock, db() as c:
-        u = ensure_user(c, username)
-        if c.execute("SELECT 1 FROM checkins WHERE username=? AND day=?", (username, str(day))).fetchone():
-            raise BizError("今日已签到")
-        last = u["last_checkin"]
-        streak = u["streak"] + 1 if last == str(day - timedelta(days=1)) else 1
-        pts = cfg_int("checkin_points")
-        bonus = 0
-        if streak == 3:
-            bonus = cfg_int("streak3_bonus")
-        elif streak == 7:
-            bonus = cfg_int("streak7_bonus")          # 第7天只奖20，不与3天档叠加
-        bal = add_points(c, username, pts, "checkin", f"每日签到（{source}）", str(day))
-        if bonus:
-            bal = add_points(c, username, bonus, f"streak{streak}", f"连续签到{streak}天奖励", str(day))
-        c.execute("INSERT INTO checkins VALUES(?,?,?,?,?)", (username, str(day), pts + bonus, streak, source))
-        c.execute("UPDATE users SET streak=?,last_checkin=? WHERE username=?", (streak, str(day), username))
-        c.commit()
+        return checkin_tx(c, username, source, day)
+
+
+def checkin_tx(c, username, source, day):
+    u = ensure_user(c, username)
+    if c.execute("SELECT 1 FROM checkins WHERE username=? AND day=?", (username, str(day))).fetchone():
+        raise BizError("今日已签到")
+    last = u["last_checkin"]
+    streak = u["streak"] + 1 if last == str(day - timedelta(days=1)) else 1
+    pts = cfg_int("checkin_points")
+    bonus = 0
+    if streak == 3:
+        bonus = cfg_int("streak3_bonus")
+    elif streak == 7:
+        bonus = cfg_int("streak7_bonus")          # 第7天只奖20，不与3天档叠加
+    bal = add_points(c, username, pts, "checkin", f"每日签到（{source}）", str(day))
+    if bonus:
+        bal = add_points(c, username, bonus, f"streak{streak}", f"连续签到{streak}天奖励", str(day))
+    c.execute("INSERT INTO checkins VALUES(?,?,?,?,?)", (username, str(day), pts + bonus, streak, source))
+    c.execute("UPDATE users SET streak=?,last_checkin=? WHERE username=?", (streak, str(day), username))
     return {"points": pts, "bonus": bonus, "streak": streak, "balance": bal}
 
 def permanent_expiry(value):
@@ -715,7 +718,7 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
             if p.path == "/health":
-                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 6})
+                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 7})
             if p.path in ("/", "/admin"):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")

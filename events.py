@@ -102,6 +102,11 @@ def settle(a, data, users):
             if c.execute('SELECT 1 FROM awards WHERE code=? AND (uid=? OR account=?)',
                          (code, uid, account)).fetchone():
                 continue
+            if code == "private:" + day:
+                if not c.execute("SELECT 1 FROM checkins WHERE username=? AND day=?", (pair[0],day)).fetchone():
+                    a.checkin_tx(c, pair[0], "Telegram", datetime.fromtimestamp(now, CST).date())
+                c.execute("INSERT INTO awards VALUES(?,?,?,0)", (code,uid,account))
+                continue
             count, paid = c.execute('SELECT count(*),coalesce(sum(amount),0) FROM awards WHERE code=?',
                                     (code,)).fetchone()
             if code == day:

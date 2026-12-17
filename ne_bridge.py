@@ -36,6 +36,10 @@ def snapshot(c, chat):
         if str(date) in (day, day.replace('-', '')):
             record(day, day, uid)
 
+    for uid, date in c.execute("SELECT uid,day FROM tg_checkin WHERE chat=uid AND chat>0 AND name='nd_web'"):
+        if str(date) in (day, day.replace('-', '')):
+            record("private:" + day, day, uid)
+
     for eid, raw in c.execute("SELECT id,settings FROM tg_activities WHERE chat=? AND deadline>? ORDER BY rowid",
                               (chat, int(time.time()) - 86400)):
         settings = {k.lower(): v for k, v in json.loads(raw).items()}

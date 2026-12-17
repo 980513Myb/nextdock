@@ -40,6 +40,24 @@ class Group(TestCase):
     def rules(self):
         events.submit(app,dict(kind='rules',daily=5,first=30,second=20,third=10,base=0))
 
+    def test_private_and_web_share_one_checkin(self):
+        day = datetime.now(events.CST).date()
+        app.set_setting("checkin_points", "17")
+        app.set_setting("streak3_bonus", "23")
+        with app.db() as c:
+            app.checkin_tx(c, "1", "web", day-app.timedelta(days=2))
+            app.checkin_tx(c, "1", "web", day-app.timedelta(days=1))
+            app.checkin_tx(c, "2", "web", day)
+        self.c.executemany("INSERT INTO tg_checkin VALUES(?,?,?,'nd_web')",
+                           [(1,str(day),1),(2,str(day),2),(3,str(day),-1),(4,str(day),5)])
+        self.sync()
+        with app.db() as c:
+            self.assertEqual(c.execute("SELECT points FROM users WHERE username='1'").fetchone()[0], 74)
+            self.assertEqual(c.execute("SELECT points FROM users WHERE username='2'").fetchone()[0], 17)
+            self.assertEqual(c.execute("SELECT count(*) FROM checkins").fetchone()[0], 4)
+            with self.assertRaises(app.BizError):
+                app.checkin_tx(c, "1", "web", day)
+
     def test_daily(self):
         day = datetime.now(events.CST).date().isoformat()
         self.c.executemany("INSERT INTO tg_checkin VALUES(?,?,?,'nd_daily')",[(i,day,-1) for i in range(9)]+[(2,day,-2)])
