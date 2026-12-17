@@ -146,7 +146,8 @@ def test_connection(body):
     raise BizError("未知测试目标")
 
 # 可配置规则（后台设置页改，存 settings 表，立即生效）
-CONFIG_DEFAULTS = {"checkin_points": 10, "streak3_bonus": 10, "streak7_bonus": 20}
+CONFIG_DEFAULTS = {"checkin_points": 10, "streak3_bonus": 10, "streak7_bonus": 20,
+                   "wheel_max": 20, "scratch_max": 10, "quiz_points": 5}
 def cfg_int(k):
     try: return int(get_setting(k, str(CONFIG_DEFAULTS[k])))
     except Exception: return CONFIG_DEFAULTS[k]
@@ -159,6 +160,8 @@ def cfg_tiers():
 def public_config():
     return {"checkin_points": cfg_int("checkin_points"), "streak3_bonus": cfg_int("streak3_bonus"),
             "streak7_bonus": cfg_int("streak7_bonus"),
+            "wheel_max": cfg_int("wheel_max"), "scratch_max": cfg_int("scratch_max"),
+            "quiz_points": cfg_int("quiz_points"),
             "tiers": [{"cost": k, "days": v} for k, v in sorted(cfg_tiers().items())]}
 
 def ensure_user(c, username):
@@ -351,8 +354,10 @@ def quiz_question(username):
 def do_game(username, kind, answer=None, qid=None, token=None):
     require_eligible(username)
     if kind not in ("wheel", "scratch", "quiz"): raise BizError("游戏不存在")
-    if kind == "wheel": pts, note = random.choice([0,5,10,5,15,10,20]), "幸运转盘"
-    elif kind == "scratch": pts, note = random.randint(0,10), "刮刮乐"
+    if kind == "wheel":
+        mx = cfg_int("wheel_max")
+        pts, note = random.choice([round(mx*f) for f in (0,.25,.5,.25,.75,.5,1)]), "幸运转盘"
+    elif kind == "scratch": pts, note = random.randint(0, cfg_int("scratch_max")), "刮刮乐"
     else:
         try: i = int(qid)
         except Exception: raise BizError("题目无效")
@@ -360,7 +365,7 @@ def do_game(username, kind, answer=None, qid=None, token=None):
         exp = hmac.new(cfg_admin_secret().encode(), f"{username}:{today()}:{i}".encode(), hashlib.sha256).hexdigest()[:16]
         if not token or not hmac.compare_digest(str(token), exp): raise BizError("题目已过期，请重新开始")
         ok_ans = answer == QUIZ[i][1]
-        pts, note = (5 if ok_ans else 0), ("猜电影答对" if ok_ans else "猜电影答错")
+        pts, note = (cfg_int("quiz_points") if ok_ans else 0), ("猜电影答对" if ok_ans else "猜电影答错")
     with _db_lock, db() as c:
         ensure_user(c, username)
         if c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone():
@@ -677,14 +682,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/admin/api/settings":
             for k in CONFIG_DEFAULTS:
                 if k in body:
-                    v = int(body[k])
-                    if v < 0: raise BizError("积分不能为负")
+                    try: v = int(body[k])
+                    except Exception: raise BizError("规则积分必须是整数")
+                    if v < 0 or v > 100000: raise BizError("规则积分需在 0–100000 之间")
                     set_setting(k, v)
             if "redeem_tiers" in body:
                 tiers = {}
                 for t in body["redeem_tiers"]:
-                    cost, days = int(t["cost"]), int(t["days"])
+                    try: cost, days = int(t["cost"]), int(t["days"])
+                    except Exception: raise BizError("兑换档位必须是整数")
                     if cost <= 0 or days <= 0: raise BizError("档位积分和天数必须大于0")
+                    if str(cost) in tiers: raise BizError("兑换档位积分不能重复")
                     tiers[str(cost)] = days
                 if not tiers: raise BizError("至少保留一个兑换档位")
                 set_setting("redeem_tiers", json.dumps(tiers))

@@ -34,6 +34,7 @@
   body:has(#grant:target) .dock a[href="#grant"],
   body:has(#exchange:target) .dock a[href="#exchange"],
   body:has(#ledger:target) .dock a[href="#ledger"],
+  body:has(#rules:target) .dock a[href="#rules"],
   body:has(#settings:target) .dock a[href="#settings"],
   body:not(:has(.page:target)) .dock a[href="#overview"]{
     background:linear-gradient(135deg,#175c43,var(--green));color:#fff;
@@ -42,6 +43,7 @@
   body:has(#grant:target) .dock a[href="#grant"] svg,
   body:has(#exchange:target) .dock a[href="#exchange"] svg,
   body:has(#ledger:target) .dock a[href="#ledger"] svg,
+  body:has(#rules:target) .dock a[href="#rules"] svg,
   body:has(#settings:target) .dock a[href="#settings"] svg,
   body:not(:has(.page:target)) .dock a[href="#overview"] svg{color:var(--gold2)}
   .page>*:last-child{margin-bottom:0}
@@ -550,7 +552,7 @@
 
     <section class="card">
       <div class="card-head">
-        <div><h2>签到规则</h2><p class="desc">积分页入口，规则在设置页修改</p></div>
+        <div><h2>签到规则</h2><p class="desc">签到 / 连签 / 小游戏 / 兑换，<a href="#rules" style="color:var(--green2);font-weight:700">去「规则」页修改 →</a></p></div>
       </div>
       <div class="rules">
         <div class="rule"><div class="pts num" id="ruleCheckin">+10</div><p>每日签到<span>每天一次，凌晨重置</span></p></div>
@@ -689,18 +691,53 @@
   </section>
   </div>
 
+  <!-- 规则页 -->
+  <div class="page" id="rules" data-page="rules">
+  <section class="card stack">
+    <div class="card-head">
+      <div><h2>积分规则设置</h2><p class="desc">改完点「保存规则」，立即生效，不用重启容器。NE 积分页刷新后按新规则显示。</p></div>
+      <span class="tag green">保存立即生效</span>
+    </div>
+  </section>
+  <div class="grid2b">
+    <section class="card">
+      <div class="card-head"><div><h2>签到积分</h2><p class="desc">每日签到与连续签到奖励</p></div></div>
+      <div class="field"><label for="cfgCheckin">每日签到积分</label><input type="number" id="cfgCheckin" min="0" step="1"></div>
+      <div class="field"><label for="cfgS3">连续签到 3 天奖励积分</label><input type="number" id="cfgS3" min="0" step="1"></div>
+      <div class="field"><label for="cfgS7">连续签到 7 天奖励积分</label><input type="number" id="cfgS7" min="0" step="1">
+      <p class="hint">第 7 天只发 7 天档奖励，不与 3 天档叠加；断签重新计算。</p></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><div><h2>小游戏奖励</h2><p class="desc">每日三选一，只能玩一次</p></div></div>
+      <div class="field"><label for="cfgWheel">幸运转盘最高积分</label><input type="number" id="cfgWheel" min="0" step="1">
+      <p class="hint">实际奖励在 0 到最高分之间随机（0 / 1/4 / 1/2 / 3/4 / 最高）。</p></div>
+      <div class="field"><label for="cfgScratch">刮刮乐最高积分</label><input type="number" id="cfgScratch" min="0" step="1">
+      <p class="hint">实际奖励在 0 到最高分之间随机。</p></div>
+      <div class="field"><label for="cfgQuiz">猜电影答对积分</label><input type="number" id="cfgQuiz" min="0" step="1">
+      <p class="hint">答错 0 分。</p></div>
+    </section>
+  </div>
+  <section class="card stack">
+    <div class="card-head"><div><h2>兑换时长</h2><p class="desc">每档填「多少积分 = 延长多少天」，可增删档位</p></div></div>
+    <div class="field"><label>兑换档位（积分 ↔ 天数）</label><div id="tierRows"></div></div>
+    <div class="conn-foot"><button class="btn" type="button" id="addTierBtn">+ 增加档位</button>
+    <button class="btn green" type="button" id="saveRulesBtn">保存规则</button></div>
+    <p class="hint">保存后新签到 / 新小游戏 / 新兑换按新规则算，已发积分和已兑换记录不变。</p>
+  </section>
+  </div>
+
   <!-- 设置页 -->
   <div class="page" id="settings" data-page="settings">
   <section class="card stack">
     <div class="card-head">
       <div><h2>连接设置 · 都在本容器里填</h2>
-      <p class="desc">NE、NF 的地址和密钥直接在这里设置，保存到容器配置，不用改代码、不用改环境变量。</p></div>
+      <p class="desc">NE 的地址和密钥直接在这里设置，保存到容器配置，不用改代码、不用改环境变量。</p></div>
       <span class="tag green">容器内设置</span>
     </div>
     <div class="flow">
       <div class="flow-row">
         <span class="node">本容器</span><span class="arrow">── 内网直连 ──▶</span>
-        <span class="node">NE</span><span class="node">NF</span>
+        <span class="node">NE</span>
         <span class="note">都在家里内网，填内网地址就行，不用代理、不用填外网域名。</span>
       </div>
       <div class="flow-row">
@@ -771,17 +808,6 @@
 
   <div class="grid2b">
     <section class="card">
-      <div class="card-head"><div><h2>积分规则</h2><p class="desc">签到、连签奖励与兑换档位，保存立即生效</p></div></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:11px">
-        <div class="field"><label for="cfgCheckin">每日签到</label><input type="number" id="cfgCheckin" min="0"></div>
-        <div class="field"><label for="cfgS3">连续3日奖</label><input type="number" id="cfgS3" min="0"></div>
-        <div class="field"><label for="cfgS7">连续7日奖</label><input type="number" id="cfgS7" min="0"></div>
-      </div>
-      <div class="field"><label>兑换档位（积分 ↔ 天数）</label><div id="tierRows"></div></div>
-      <div class="conn-foot"><button class="btn" type="button" id="addTierBtn">+ 增加档位</button>
-      <button class="btn green" type="button" id="saveRulesBtn">保存规则</button></div>
-    </section>
-    <section class="card">
       <div class="card-head"><div><h2>管理员与备份</h2><p class="desc">管理员账号随连接设置一起保存；备份不含 NE 密钥</p></div></div>
       <div class="field"><label for="adminUser">管理员账号</label><input type="text" id="adminUser" autocomplete="username"></div>
       <div class="field"><label for="adminPw">新管理员密码</label><input type="password" id="adminPw" placeholder="留空不修改，至少6位" autocomplete="new-password"></div>
@@ -807,7 +833,7 @@
   </section>
   </div>
 
-  <p class="foot-note">积分账本存本容器；NE 管用户与到期，NF 供查片接口，群活动走 NE 机器人。</p>
+  <p class="foot-note">积分账本存本容器；NE 管用户与到期，群活动走 NE 机器人。</p>
 </main>
 
 <!-- floating dock -->
@@ -824,6 +850,9 @@
   <a href="#exchange">
     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m17 3 3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1"/></svg>
     <span>兑换</span></a>
+  <a href="#rules">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>
+    <span>规则</span></a>
   <a href="#ledger">
     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.5L14 21l-2-1.5L10 21l-2-1.5L6 21Z"/><path d="M9 8h6M9 12h6"/></svg>
     <span>流水</span></a>
@@ -907,6 +936,7 @@ async function loadOverview(){const o=overview=await api("/admin/api/overview");
  $("segLegend").innerHTML=gd.map((g,i)=>`<span><i style="background:${gcolors[i%gcolors.length]}"></i>${esc(g.name)} <b class="num">${g.total} 人</b> · 可签到 ${g.eligible} / 均衡负载 ${g.load_balance}</span>`).join("");
  $("tiers").innerHTML=o.config.tiers.map((t,i)=>`<div class="tier${i===1?" hot":""}"><b class="num">${fmt(t.cost)} 分</b><span>兑换</span><em>${t.days} 天</em><span class="per num">约 ${(t.cost/t.days).toFixed(1)} 分 / 天</span></div>`).join("");
  $("cfgCheckin").value=o.config.checkin_points;$("cfgS3").value=o.config.streak3_bonus;$("cfgS7").value=o.config.streak7_bonus;
+ $("cfgWheel").value=o.config.wheel_max;$("cfgScratch").value=o.config.scratch_max;$("cfgQuiz").value=o.config.quiz_points;
  $("tierRows").innerHTML="";o.config.tiers.forEach(t=>addTier(t.cost,t.days));
  $("grantScopeOpt").textContent=`全部可签到用户（${o.eligible} 人）`;
 }
@@ -985,7 +1015,8 @@ function addTier(cost,days){const d=document.createElement("div");d.className="t
  <button class="btn" type="button">删除</button>`;d.querySelector("button").onclick=()=>d.remove();$("tierRows").appendChild(d)}
 $("addTierBtn").onclick=()=>addTier();
 $("saveRulesBtn").onclick=async()=>{try{const tiers=[...document.querySelectorAll("#tierRows .tier-row")].map(r=>({cost:+r.querySelector(".tcost").value,days:+r.querySelector(".tdays").value})).filter(t=>t.cost>0&&t.days>0);
- await api("/admin/api/settings","POST",{checkin_points:+$("cfgCheckin").value,streak3_bonus:+$("cfgS3").value,streak7_bonus:+$("cfgS7").value,redeem_tiers:tiers});
+ if(!tiers.length)throw new Error("至少保留一个兑换档位");
+ await api("/admin/api/settings","POST",{checkin_points:+$("cfgCheckin").value,streak3_bonus:+$("cfgS3").value,streak7_bonus:+$("cfgS7").value,wheel_max:+$("cfgWheel").value,scratch_max:+$("cfgScratch").value,quiz_points:+$("cfgQuiz").value,redeem_tiers:tiers});
  toast("规则已保存，立即生效");await loadOverview()}catch(e){toast(esc(e.message))}};
 function setStatus(id,ok,text){const e=$(id);e.textContent=text;e.className="tag "+(ok?"green":"gold")}
 async function loadConfig(){const c=await api("/admin/api/config");
@@ -1002,10 +1033,10 @@ document.querySelectorAll("[data-test]").forEach(b=>b.onclick=async()=>{b.disabl
  try{await testOne(b.dataset.test);toast("连接正常")}catch(e){setStatus(b.dataset.test+"Status",false,"连接失败");toast(esc(e.message))}
  b.disabled=false;b.textContent=old});
 $("testAllBtn").onclick=async()=>{const btn=$("testAllBtn");btn.disabled=true;
- for(const t of ["ne","nf","public"]){try{await testOne(t)}catch(e){setStatus(t+"Status",false,"连接失败");toast(t.toUpperCase()+"："+esc(e.message))}}
+ for(const t of ["ne","public"]){try{await testOne(t)}catch(e){setStatus(t+"Status",false,"连接失败");toast(t.toUpperCase()+"："+esc(e.message))}}
  btn.disabled=false};
 $("saveSettingsBtn").onclick=async()=>{try{await api("/admin/api/config","POST",configBody());
- $("neKey").value="";$("nfKey").value="";$("adminPw").value="";toast("设置已保存到容器，立即生效");await loadConfig()}catch(e){toast(esc(e.message))}};
+ $("neKey").value="";$("adminPw").value="";toast("设置已保存到容器，立即生效");await loadConfig()}catch(e){toast(esc(e.message))}};
 $("bkFile").addEventListener("change",async function(){const f=this.files[0];if(!f)return;
  if(!confirm("导入将覆盖现有积分数据，确定？")){this.value="";return}
  try{const backup=JSON.parse(await f.text());const d=await api("/admin/api/backup/import","POST",{backup});

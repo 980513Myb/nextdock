@@ -52,3 +52,20 @@ s, r, _ = call("/admin/api/config", "POST", {"ne_base": "https://example.com", "
 ok(s == 200 and r["has_ne_api_key"] and "test-key" not in str(r), "网页配置保存脱敏")
 s, r, _ = call("/admin/api/config", "POST", {"public_base": "https://example.com/points"}, cookie=cookie)
 ok(s == 200 and r["public_base"].endswith("/points"), "外网地址保存")
+# 规则设置：改签到/连签/小游戏/兑换档位，保存立即生效（carol 未签到未玩游戏）
+s, r, _ = call("/admin/api/settings", "POST",
+    {"checkin_points": 12, "streak3_bonus": 13, "streak7_bonus": 24,
+     "wheel_max": 30, "scratch_max": 6, "quiz_points": 8,
+     "redeem_tiers": [{"cost": 50, "days": 3}, {"cost": 100, "days": 7}]}, cookie=cookie)
+ok(s == 200 and r["config"]["checkin_points"] == 12 and r["config"]["wheel_max"] == 30
+   and r["config"]["tiers"][0] == {"cost": 50, "days": 3}, "规则保存返回新配置")
+s, me, _ = call("/points/me", user="carol")
+ok(me["config"]["scratch_max"] == 6 and me["config"]["quiz_points"] == 8, "用户侧读到新小游戏规则")
+s, r, _ = call("/points/checkin", "POST", {}, user="carol")
+ok(s == 200 and r["points"] == 12, "新签到积分生效")
+s, r, _ = call("/points/game", "POST", {"kind": "scratch"}, user="carol")
+ok(s == 200 and 0 <= r["points"] <= 6, "新刮刮乐上限生效")
+s, r, _ = call("/admin/api/settings", "POST",
+    {"redeem_tiers": [{"cost": 50, "days": 3}, {"cost": 50, "days": 9}]}, cookie=cookie)
+ok(s == 400, "兑换档位积分重复拦截")
+print("ALL PASS")
