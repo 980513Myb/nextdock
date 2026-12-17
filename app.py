@@ -251,6 +251,9 @@ def mock_ne(method, path, body, cookie):
                 continue
             x = dict(u); x["expiry_date"] = _mock_expiry.get(n, u["expiry_date"]); data[n] = x
         return {"status": "success", "total": len(data), "data": data}
+    if path == "/api/users/expiry":
+        _mock_expiry[body["username"]] = body["expiry_date"]
+        return {"status": "success"}
     if path.startswith("/api/users/batch_expiry"):
         for item in body["users"]:
             _mock_expiry[item["username"]] = item["expiry_date"]
@@ -410,6 +413,44 @@ def do_checkin(username, source="web", day=None):
         c.commit()
     return {"points": pts, "bonus": bonus, "streak": streak, "balance": bal}
 
+def permanent_expiry(value):
+    raw = str(value or "").strip().lower()
+    return raw in ("never", "permanent", "unlimited", "长期有效") or any(
+        term in raw for term in ("永不", "永久", "无限")) or raw.startswith("9999-")
+
+
+def update_expiry(username, target, previous):
+    item = {"username": username, "expiry_date": str(target)}
+    # Match NE's own single-user editor. Older versions only offer batch expiry.
+    paths = [("/api/users/expiry", item), ("/api/users/batch_expiry", {"users": [item]})]
+    detail = []
+    for path, body in paths:
+        state = "日期未生效"
+        try:
+            result = ne_request("POST", path, body, api_key=True, timeout=8)
+            if isinstance(result, dict) and (result.get("count") == 0 or result.get("status") in ("error", "fail")):
+                state = "未更新用户"
+        except urllib.error.HTTPError as exc:
+            state = "HTTP " + str(exc.code)
+        except Exception:
+            state = "响应异常"
+        detail.append(state)
+        for delay in (0, .4, 1):
+            if delay:
+                time.sleep(delay)
+            try:
+                actual = lookup_user(username).get("expiry_date")
+            except Exception:
+                continue
+            if parse_expiry(actual) == target:
+                return
+            if permanent_expiry(actual) or parse_expiry(actual) != previous:
+                raise BizError("NE 账号日期已变更")
+        if state not in ("HTTP 404", "HTTP 405", "未更新用户", "日期未生效"):
+            break
+    raise BizError("NE 续期未确认（" + " / ".join(detail) + "）")
+
+
 def parse_expiry(s):
     if not s or "永不" in str(s):
         return None
@@ -440,10 +481,13 @@ def _redeem(username, cost):
     ne_user = user_record(username, force=True)
     if not eligible_user(ne_user): raise BizError("当前账号不能兑换")
     old_raw = ne_user.get("expiry_date")
-    if old_raw and "永不" in str(old_raw):
-        raise BizError("你的账号永不过期，无需兑换")
+    if permanent_expiry(old_raw):
+        with db() as c:
+            balance = ensure_user(c, username)["points"]
+        return {"permanent": True, "days": 0, "old_expiry": old_raw, "new_expiry": old_raw, "balance": balance}
     old = parse_expiry(old_raw)
-    base = max(old, today()) if old else today()   # 已过期从今天算
+    if not old: raise BizError("NE 未提供明确到期日，本次不扣积分")
+    base = max(old, today())   # 已过期从今天算
     new = base + timedelta(days=days)              # 叠加：3号兑7天 -> 10号
     # 积分存容器：先扣分，NE 延到期失败自动退回
     with _db_lock, db() as c:
@@ -452,20 +496,20 @@ def _redeem(username, cost):
         bal = add_points(c, username, -cost, "redeem", f"兑换 {days} 天", "")
         c.commit()
     try:
-        r = ne_request("POST", "/api/users/batch_expiry",
-                       {"users": [{"username": username, "expiry_date": str(new)}]}, api_key=True)
-        if r.get("status") not in ("success", None) or r.get("count", 1 if r.get("status") == "success" else 0) != 1:
-            raise BizError("NE 延到期失败")
+        update_expiry(username, new, old)
     except Exception as e:
+        message = str(e) if isinstance(e, BizError) else "NE 延到期失败"
         with _db_lock, db() as c:
-            add_points(c, username, cost, "redeem_refund", "兑换失败退回", ""); c.commit()
-        raise BizError("NE 延到期失败，积分已退回")
+            add_points(c, username, cost, "redeem_refund", "兑换失败退回", "")
+        raise BizError(message + "，积分已退回") from None
+    finally:
+        with _ne_lock:
+            _ne_cache["at"] = 0
     with _db_lock, db() as c:
         ensure_user(c, username)
         c.execute("INSERT INTO redemptions(username,points_cost,days,old_expiry,new_expiry,status,created_at) VALUES(?,?,?,?,?,'ok',?)",
                   (username, cost, days, str(old_raw), str(new), ts()))
         c.commit()
-    _ne_cache["at"] = 0
     return {"days": days, "old_expiry": str(old_raw), "new_expiry": str(new), "balance": bal}
 
 QUIZ = [("一只船在海上漂流，船长和老虎同行","少年派的奇幻漂流",["少年派的奇幻漂流","泰坦尼克号","荒岛余生","加勒比海盗"]),
@@ -547,7 +591,7 @@ def user_overview(username, identity=None):
         played = bool(c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone())
         ledger = [dict(r) for r in c.execute(
             "SELECT delta,balance_after,reason,note,created_at FROM ledger WHERE username=? ORDER BY id DESC LIMIT 30", (username,))]
-    return {"username": username, "eligible": bool(ne_u) and not blocked, "load_balance": blocked,
+    return {"username": username, "permanent": permanent_expiry(ne_u.get("expiry_date")), "eligible": bool(ne_u) and not blocked, "load_balance": blocked,
             "template": (identity or {}).get("template") or ne_u.get("template"), "avatar": avatar_url(ne_u), "expiry_date": ne_u.get("expiry_date"),
             "points": u["points"], "gained": gained, "streak": u["streak"],
             "checked_today": u["last_checkin"] == str(today()), "week": week, "game_played_today": played,
@@ -656,7 +700,7 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
             if p.path == "/health":
-                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 3})
+                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 4})
             if p.path in ("/", "/admin"):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -766,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows = {r["username"]: dict(r) for r in c.execute("SELECT * FROM users")}
                 agg = {r["username"]: dict(r) for r in c.execute(
                     "SELECT username,SUM(CASE WHEN delta>0 AND reason!='redeem_refund' THEN delta ELSE 0 END) gained,"
-                    "SUM(CASE WHEN reason='redeem' THEN -delta ELSE 0 END) redeemed FROM ledger GROUP BY username")}
+                    "SUM(CASE WHEN reason IN ('redeem','redeem_refund') THEN -delta ELSE 0 END) redeemed FROM ledger GROUP BY username")}
             out = []
             for name, u in ne.items():
                 if search and search not in name.lower():

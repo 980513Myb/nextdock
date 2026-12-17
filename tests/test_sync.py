@@ -79,6 +79,27 @@ class SyncTest(unittest.TestCase):
             self.assertEqual(req.host, 'admin.local')
             self.assertNotIn('Cookie', req.headers)
 
+    def test_permanent(self):
+        app.adjust_points("alice", 150, "test")
+        for value in ("永不过期", "永久", "9999-12-31"):
+            app.MOCK_USERS["alice"]["expiry_date"] = value
+            result = app.do_redeem("alice", 100)
+            self.assertEqual(result["balance"], 150)
+            self.assertTrue(result["permanent"])
+            self.assertEqual(app._mock_expiry, {})
+
+    def test_noop(self):
+        app.adjust_points("alice", 100, "test")
+        original = app.ne_request
+        def noop(method, path, *args, **kwargs):
+            if method == "POST":
+                return {"status": "success"}
+            return original(method, path, *args, **kwargs)
+        with patch.object(app, "ne_request", noop), patch.object(app.time, "sleep"):
+            with self.assertRaises(app.BizError):
+                app.do_redeem("alice", 100)
+        self.assertEqual(app.user_overview("alice")["points"], 100)
+
     def test_refund(self):
         app.adjust_points('alice', 100, 'test')
         with patch.object(app, 'ne_request', side_effect=[{'data':app.MOCK_USERS}, {'status':'success','count':0}]):
