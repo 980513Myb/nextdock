@@ -36,6 +36,7 @@ def proxy_parts(value):
 
 def configure(a, body):
     old = settings(a)
+    body = {"group": old.get("tg_group", ""), **body}
     s = {}
     for k in ("group", "person", "login", "token", "proxy"):
         value = str(body.get(k, "")).strip()

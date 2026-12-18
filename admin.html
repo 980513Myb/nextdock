@@ -507,7 +507,7 @@
   <section class="hero">
     <div class="hero-grid">
       <div>
-        <p class="kicker">签到 · 红包 · 猜题 · 兑换时长</p>
+        <p class="kicker">每日签到 · 小游戏 · 节日狂欢 · 兑换时长</p>
         <h1>均衡负载用户<br>灰色不可签到</h1>
         <p class="sub">积分账本在自有容器里，与 NextEmby 分开：NE 管用户与到期，这里管积分。兑换时直接延长到期日，不发卡密。</p>
         <div class="pool">
@@ -606,10 +606,10 @@
 
   <!-- 发放页 -->
   <div class="page" id="grant" data-page="grant">
-  <div class="grid2b">
+  <div>
     <section class="card">
       <div class="card-head">
-        <div><h2>节日批量发放</h2><p class="desc">一次性发给全部可签到用户（按 NE 分组/线路判定），可带说明</p></div>
+        <div><h2>节日狂欢 · 批量发放</h2><p class="desc">一次性发给全部可签到用户（按 NE 分组/线路判定），可带说明</p></div>
         <span class="tag gold">全员发放</span>
       </div>
       <div class="field">
@@ -636,51 +636,7 @@
       <button class="btn primary full" id="grantBtn">确认发放</button>
     </section>
 
-    <section class="card">
-      <div class="card-head">
-        <div><h2>群红包</h2><p class="desc">生成命令后，由管理员在指定群内发送。报名到账后取消不退回名额。</p></div>
-        <span class="tag red">原 NE Bot</span>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
-        <div class="field"><label for="packetTotal">总积分</label>
-          <input type="number" id="packetTotal" value="500" min="1" step="1"></div>
-        <div class="field"><label for="packetCount">红包个数</label>
-          <input type="number" id="packetCount" value="10" min="1" max="10000" step="1"></div>
-      </div>
-      <div class="field">
-        <label for="packetNote">红包说明</label>
-        <input type="text" id="packetNote" value="周末观影红包，手慢无" maxlength="40">
-      </div>
-      <div class="preview red" id="packetPreview"></div>
-      <div style="display:flex;gap:9px">
-        <button class="btn ghost" id="packetShuffle" style="flex:1;padding:12px;min-height:50px;border-radius:13px">重新随机预览</button>
-        <button class="btn red" id="packetBtn"  style="flex:1.4;padding:12px;min-height:50px;border-radius:13px">生成红包命令</button>
-      </div>
-    </section>
   </div>
-
-  <section class="card stack">
-    <div class="card-head">
-      <div><h2>影视猜谜</h2><p class="desc">NE 机器人群活动，积分记入容器</p></div>
-      <span class="tag blue">NE 机器人</span>
-    </div>
-    <div class="field"><label>答对奖励</label><input id="qa" type="number" value="5"></div>
-    <div class="field"><label>获奖人数（0 为全部）</label><input id="qn" type="number" value="0"></div>
-    <button class="btn blue" id="newQuiz">生成猜谜命令</button>
-  </section>
-  <section class="card stack">
-    <h2>群活动记录</h2>
-    <div class="field"><label>红包和猜谜开启时间（北京时间，留空立即）</label><input id="whenGroup" type="datetime-local"></div>
-    <p class="desc">开启后复制命令发到群，24 小时内有效。不会自动发群。人数限制按实际获奖人数计算。</p>
-    <p id="bridge" class="desc"></p><div id="commands" class="stack"></div>
-  </section>
-  <section class="card stack">
-    <h2>群签到 · /checkin</h2>
-    <p class="desc">独立于网页签到。全零停发。开启会处理今天已有的群签到，同批按记录行号排序。</p>
-    <div id="bonusFields"></div>
-    <div class="field"><label>NE 投票存储格式（先验证 A 的值）</label><select id="choiceBase"><option value="-1">暂停猜谜发奖</option><option value="0">A = 0</option><option value="1">A = 1</option></select></div>
-    <button class="btn" id="groupSave">保存群规则</button>
-  </section>
   </div>
 
   <!-- 兑换页 -->
@@ -717,7 +673,9 @@
   </section>
   <div class="grid2b">
     <section class="card">
-      <div class="card-head"><div><h2>签到积分</h2><p class="desc">每日签到与连续签到奖励</p></div></div>
+      <div class="card-head"><div><h2>注册与签到积分</h2><p class="desc">新用户赠分、每日签到与连续签到奖励</p></div></div>
+      <div class="field"><label for="cfgRegistration">注册赠送积分</label><input type="number" id="cfgRegistration" min="0" max="100000" step="1">
+        <p class="hint">设为 0 关闭。启用后仅新注册的可参与账号获赠，每个账号一次，已有账号不补发。</p></div>
       <div class="field"><label for="cfgCheckin">每日签到积分</label><input type="number" id="cfgCheckin" min="0" step="1"></div>
       <div class="field"><label for="cfgS3">连续签到 3 天奖励积分</label><input type="number" id="cfgS3" min="0" step="1"></div>
       <div class="field"><label for="cfgS7">连续签到 7 天奖励积分</label><input type="number" id="cfgS7" min="0" step="1">
@@ -725,10 +683,10 @@
     </section>
     <section class="card">
       <div class="card-head"><div><h2>小游戏奖励</h2><p class="desc">每日三选一，只能玩一次</p></div></div>
-      <div class="field"><label for="cfgWheel">幸运转盘最高积分</label><input type="number" id="cfgWheel" min="0" step="1">
-      <p class="hint">实际奖励在 0 到最高分之间随机（0 / 1/4 / 1/2 / 3/4 / 最高）。</p></div>
-      <div class="field"><label for="cfgScratch">刮刮乐最高积分</label><input type="number" id="cfgScratch" min="0" step="1">
-      <p class="hint">实际奖励在 0 到最高分之间随机。</p></div>
+      <div class="field"><label for="cfgWheel">幸运转盘最高积分</label><input type="number" id="cfgWheel" min="10" step="1">
+      <p class="hint">最低 5 分，80% 概率获得 10 分及以上。</p></div>
+      <div class="field"><label for="cfgScratch">刮刮乐最高积分</label><input type="number" id="cfgScratch" min="10" step="1">
+      <p class="hint">最低 5 分，80% 概率获得 10 分及以上。</p></div>
       <div class="field"><label for="cfgQuiz">猜电影答对积分</label><input type="number" id="cfgQuiz" min="0" step="1">
       <p class="hint">答错 0 分。</p></div>
     </section>
@@ -820,8 +778,6 @@
       <div class="field"><label for="tgProxy">Telegram 专用代理</label>
         <input id="tgProxy" type="password" autocomplete="new-password" placeholder="http://主机:端口 或 socks5://主机:端口">
         <p class="hint">只代理 Telegram。容器中的 127.0.0.1 指容器自身。支持用户名和密码，留空保留已保存值。</p></div>
-      <div class="field"><label for="tgGroup">指定群 ID</label>
-        <input id="tgGroup" type="text" placeholder="-100…"><p class="hint">与 NE 群白名单一致。留空停用群记录读取。</p></div>
       <div class="field"><label for="tgPerson">私聊限定个人 ID（选填）</label>
         <input id="tgPerson" type="text" inputmode="numeric" placeholder="Telegram 数字 ID">
         <p class="hint">填写后仅回复此人，留空允许已绑定用户查询自己。不会把他人的积分发给指定 ID。</p></div>
@@ -867,7 +823,7 @@
   </section>
   </div>
 
-  <p class="foot-note">积分账本存本容器；NE 管用户与到期，群活动走 NE 机器人。</p>
+  <p class="foot-note">积分账本存本容器；NE 管用户与到期。</p>
 </main>
 
 <!-- floating dock -->
@@ -944,7 +900,7 @@ async function boot(){
  }catch(e){}
  try{await init()}catch(e){toast(esc(e.message))}
 }
-async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig(),loadTelegram()]);grantPreview();packetPreview();loadGroup(true)}
+async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig(),loadTelegram()]);grantPreview()}
 $("loginBtn").onclick=async()=>{try{await api("/admin/api/login","POST",{username:$("loginUser").value,password:$("loginPw").value});await init()}catch(e){$("loginErr").textContent=e.message}};
 $("loginPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
 $("setupBtn").onclick=async()=>{try{await api("/admin/api/setup","POST",{ne_base:$("sNe").value,ne_api_key:$("sNeKey").value,public_base:$("sPub").value,admin_user:$("sUser").value,admin_password:$("sPw").value});await init()}catch(e){$("setupErr").textContent=e.message}};
@@ -971,7 +927,7 @@ async function loadOverview(background=false){const o=overview=await api("/admin
  $("tiers").innerHTML=o.config.tiers.map((t,i)=>`<div class="tier${i===1?" hot":""}"><b class="num">${fmt(t.cost)} 分</b><span>兑换</span><em>${t.days} 天</em><span class="per num">约 ${(t.cost/t.days).toFixed(1)} 分 / 天</span></div>`).join("");
  $("grantScopeOpt").textContent=`全部可签到用户（${o.eligible} 人）`;
  if(background){grantPreview();return}
- $("cfgCheckin").value=o.config.checkin_points;$("cfgS3").value=o.config.streak3_bonus;$("cfgS7").value=o.config.streak7_bonus;
+ $("cfgRegistration").value=o.config.registration_points; $("cfgCheckin").value=o.config.checkin_points;$("cfgS3").value=o.config.streak3_bonus;$("cfgS7").value=o.config.streak7_bonus;
  $("cfgWheel").value=o.config.wheel_max;$("cfgScratch").value=o.config.scratch_max;$("cfgQuiz").value=o.config.quiz_points;
  $("tierRows").innerHTML="";o.config.tiers.forEach(t=>addTier(t.cost,t.days));
  $("grantScopeOpt").textContent=`全部可签到用户（${o.eligible} 人）`;
@@ -1024,7 +980,7 @@ function renderUsers(){const q=$("searchInput").value.trim().toLowerCase(),sort=
  document.querySelectorAll("[data-ledger]").forEach(b=>b.onclick=async()=>{ledgerFilterUser=b.dataset.ledger;await loadLedger();location.hash="#ledger"});
 }
 $("searchInput").addEventListener("input",renderUsers);$("sortSelect").addEventListener("change",renderUsers);
-const REASON={packet:["群红包","red"],quiz:["群猜谜","blue"],group_checkin:["群签到","green"],checkin:["签到","green"],streak_bonus:["连签奖励","gold"],game:["小游戏","blue"],redeem:["兑换","blue"],admin_adjust:["管理员调整","gray"],batch_grant:["节日发放","gold"],red_packet:["红包","red"],admin:["管理员调整","gray"],festival:["节日发放","gold"],streak3:["连签三天","gold"],streak7:["连签七天","gold"],redeem_refund:["兑换退款","green"]};
+const REASON={registration:["注册赠送","green"],packet:["群红包","red"],quiz:["群猜谜","blue"],group_checkin:["群签到","green"],checkin:["签到","green"],streak_bonus:["连签奖励","gold"],game:["小游戏","blue"],redeem:["兑换","blue"],admin_adjust:["管理员调整","gray"],batch_grant:["节日发放","gold"],red_packet:["红包","red"],admin:["管理员调整","gray"],festival:["节日发放","gold"],streak3:["连签三天","gold"],streak7:["连签七天","gold"],redeem_refund:["兑换退款","green"]};
 async function loadLedger(){const p=ledgerFilterUser?"/admin/api/ledger?username="+encodeURIComponent(ledgerFilterUser):"/admin/api/ledger";
  const d=await api(p),chip=$("ledgerFilter");
  if(ledgerFilterUser){chip.className="filter-chip show";chip.innerHTML=`只看「${esc(ledgerFilterUser)}」<button type="button" id="clearFilter">×</button>`;
@@ -1079,41 +1035,6 @@ $("grantBtn").onclick=async()=>{
   toast(`已发放：${r.count} 人，共 ${fmt(r.total)} 分`);await init()
  }catch(e){toast(esc(e.message))}finally{granting=false;grantPreview()}
 };
-function packetPreview(){const total=parseInt($("packetTotal").value,10)||0,count=Math.max(1,parseInt($("packetCount").value,10)||1);
- if(total<count||count>10000||count<1||total>100000){$("packetPreview").textContent="总分应在份数到 100000 之间，最多 10000 份";return}
- if(count>50){$("packetPreview").textContent=total+" 分，共 "+count+" 份";return}
- let left=total,parts=[];for(let i=0;i<count;i++){const v=i===count-1?left:Math.max(1,Math.floor(Math.random()*Math.max(2,left-(count-i-1))*0.7));parts.push(v);left-=v}
- $("packetPreview").innerHTML=`<div class="row"><span>随机预览</span><b>${parts.map(fmt).join(" / ")} 分</b></div>
- <div class="row"><span>说明</span><span>领取时实际分配，每份至少 1 分</span></div>`}
-["packetTotal","packetCount","packetNote"].forEach(id=>$(id).addEventListener("input",packetPreview));
-$("packetShuffle").onclick=packetPreview;
-const groupKeys=["daily","first","second","third"];
-$("bonusFields").innerHTML=groupKeys.map((k,i)=>'<div class="field"><label>'+["基础分","第一名额外","第二名额外","第三名额外"][i]+'</label><input type="number" min="0" id="g_'+k+'"></div>').join("");
-async function loadGroup(reset=false){
- try{
-  const d=await api("/admin/api/group");
-  if(reset){groupKeys.forEach((k,i)=>$("g_"+k).value=d.rules[i]);$("choiceBase").value=d.rules[4]}
-  $("bridge").textContent=d.online?(d.direct?"容器直读在线":"同步在线")+" · 绑定匹配 "+d.matched+"/"+d.bindings+" · 跳过 "+d.skipped+" · 待核对投票 "+d.pending:"群记录未同步，暂停发布。请检查只读同步程序。";
-  $("commands").innerHTML=d.items.map(p=>{
-    const diff=Date.now()/1000-p.start, state=p.stopped?"已停止":diff<0?"等待开启":diff>=86400?"已到期":p.slots&&p.winners>=p.slots?"已发完":"可发布";
-    return '<div class="preview"><b>'+state+' · '+new Date(p.start*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+'</b><p>'+esc(p.kind==="packet"?"红包":"猜谜")+" · "+p.winners+' 人 · 已发 '+p.paid+' 分</p>'+
-     (state==="可发布"&&d.online&&(p.kind!=="quiz"||d.rules[4]>=0)?'<input readonly style="width:100%" onclick="this.select()" value="'+esc(p.command)+'"><button class="btn ghost" data-copy="'+esc(p.command)+'">复制命令</button>':esc(p.code))+
-     (!p.stopped&&diff<86400?'<button class="btn ghost" data-stop="'+esc(p.code)+'">停止</button>':'')+'</div>'
-  }).join("");
- }catch(e){$("bridge").textContent=e.message}
-}
-async function groupPost(b){
- try{await api("/admin/api/group","POST",b);await loadGroup();toast("已保存")}catch(e){toast(esc(e.message))}
-}
-$("commands").onclick=async e=>{
- const d=e.target.dataset;
- if(d.copy){try{await navigator.clipboard.writeText(d.copy);toast("已复制")}catch{toast("请点选命令手动复制")}}
- if(d.stop&&confirm("停止该活动的积分发放？"))groupPost({kind:"stop",code:d.stop})
-};
-$("packetBtn").onclick=()=>groupPost({kind:"packet",amount:+$("packetTotal").value,slots:+$("packetCount").value,note:$("packetNote").value,start:$("whenGroup").value});
-$("newQuiz").onclick=()=>groupPost({kind:"quiz",amount:+$("qa").value,slots:+$("qn").value,start:$("whenGroup").value});
-$("groupSave").onclick=()=>groupPost({kind:"rules",base:+$("choiceBase").value,...Object.fromEntries(groupKeys.map(k=>[k,+$("g_"+k).value]))});
-setInterval(()=>{if(!document.hidden&&$("grant").offsetWidth&&!$("commands").contains(document.activeElement))loadGroup()},5000);
 function addTier(cost,days){const d=document.createElement("div");d.className="tier-row";d.style.cssText="display:flex;gap:8px;align-items:center;margin:6px 0";
  d.innerHTML=`<input type="number" class="tcost" placeholder="积分" value="${cost||""}" style="flex:1;min-width:0"> 分 =
  <input type="number" class="tdays" placeholder="天数" value="${days||""}" style="flex:1;min-width:0"> 天
@@ -1121,7 +1042,8 @@ function addTier(cost,days){const d=document.createElement("div");d.className="t
 $("addTierBtn").onclick=()=>addTier();
 $("saveRulesBtn").onclick=async()=>{try{const tiers=[...document.querySelectorAll("#tierRows .tier-row")].map(r=>({cost:+r.querySelector(".tcost").value,days:+r.querySelector(".tdays").value})).filter(t=>t.cost>0&&t.days>0);
  if(!tiers.length)throw new Error("至少保留一个兑换档位");
- await api("/admin/api/settings","POST",{checkin_points:+$("cfgCheckin").value,streak3_bonus:+$("cfgS3").value,streak7_bonus:+$("cfgS7").value,wheel_max:+$("cfgWheel").value,scratch_max:+$("cfgScratch").value,quiz_points:+$("cfgQuiz").value,redeem_tiers:tiers});
+ if(!$("cfgRegistration").value||!$("cfgRegistration").checkValidity())throw Error("注册积分需填写 0 到 100000 的整数");
+ await api("/admin/api/settings","POST",{registration_points:+$("cfgRegistration").value,checkin_points:+$("cfgCheckin").value,streak3_bonus:+$("cfgS3").value,streak7_bonus:+$("cfgS7").value,wheel_max:+$("cfgWheel").value,scratch_max:+$("cfgScratch").value,quiz_points:+$("cfgQuiz").value,redeem_tiers:tiers});
  toast("规则已保存，立即生效");await loadOverview()}catch(e){toast(esc(e.message))}};
 function setStatus(id,ok,text){const e=$(id);e.textContent=text;e.className="tag "+(ok?"green":"gold")}
 async function loadConfig(){const c=await api("/admin/api/config");
@@ -1134,7 +1056,7 @@ document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{const i=$(b.d
 let tgVerified="";
 async function loadTelegram(){
  const t=await api("/admin/api/telegram");
- $("tgGroup").value=t.group;$("tgPerson").value=t.person;$("tgLogin").value=t.login;
+ $("tgPerson").value=t.person;$("tgLogin").value=t.login;
  $("tgToken").placeholder=t.has_token?"已保存，留空不修改":"填写原 Bot Token";
  $("tgProxy").placeholder=t.has_proxy?"已保存，留空不修改":"http://主机:端口 或 socks5://主机:端口";
  $("tgOn").value=t.enabled?"1":"0";tgVerified=t.bot;
@@ -1143,7 +1065,7 @@ async function loadTelegram(){
 }
 for(const id of ["tgToken","tgProxy","tgClearToken","tgClearProxy"])$(id).oninput=()=>{tgVerified=""};
 async function telegramSubmit(test){
- const b={group:$("tgGroup").value.trim(),person:$("tgPerson").value.trim(),login:$("tgLogin").value.trim(),
+ const b={person:$("tgPerson").value.trim(),login:$("tgLogin").value.trim(),
   token:$("tgToken").value.trim(),proxy:$("tgProxy").value.trim(),enabled:$("tgOn").value==="1",
   clear_token:$("tgClearToken").checked,clear_proxy:$("tgClearProxy").checked,verified:tgVerified,test};
  $("tgSave").disabled=$("tgTest").disabled=true;

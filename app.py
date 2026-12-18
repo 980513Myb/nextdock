@@ -2,7 +2,7 @@
 """帧界积分容器：NextEmby 积分账本（页面签到/兑换/管理后台）。
 仅用 Python 标准库。积分真值只在本容器 SQLite，NE 页面只做前台。
 """
-import sys, events, telegram_out
+import sys, telegram_out
 import csv, hashlib, hmac, io, json, os, random, re, secrets, sqlite3, threading, time
 import urllib.request, urllib.error
 from contextlib import contextmanager
@@ -54,6 +54,15 @@ def db():
         c.close()
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS campaigns(
+ code TEXT PRIMARY KEY, command TEXT, start INTEGER, kind TEXT, amount INTEGER,
+ slots INTEGER, answer INTEGER, event TEXT DEFAULT '', stopped INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS awards(
+ code TEXT, uid TEXT, account TEXT, amount INTEGER, PRIMARY KEY(code,uid), UNIQUE(code,account));
+CREATE TABLE IF NOT EXISTS grants(request TEXT PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS registrations(account TEXT PRIMARY KEY, username TEXT NOT NULL, awarded INTEGER NOT NULL);
+
 CREATE TABLE IF NOT EXISTS users(
   username TEXT PRIMARY KEY, points INTEGER NOT NULL DEFAULT 0,
   streak INTEGER NOT NULL DEFAULT 0, last_checkin TEXT, created_at TEXT);
@@ -73,7 +82,7 @@ CREATE TABLE IF NOT EXISTS game_plays(
 """
 def init_db():
     with _db_lock, db() as c:
-        c.executescript(SCHEMA + events.SCHEMA)
+        c.executescript(SCHEMA)
 
 def get_setting(k, default=""):
     with db() as c:
@@ -163,10 +172,12 @@ def test_connection(body):
     raise BizError("未知测试目标")
 
 # 可配置规则（后台设置页改，存 settings 表，立即生效）
-CONFIG_DEFAULTS = {"checkin_points": 10, "streak3_bonus": 10, "streak7_bonus": 20,
+CONFIG_DEFAULTS = {"registration_points": 0, "checkin_points": 10, "streak3_bonus": 10, "streak7_bonus": 20,
                    "wheel_max": 20, "scratch_max": 10, "quiz_points": 5}
 def cfg_int(k):
-    try: return int(get_setting(k, str(CONFIG_DEFAULTS[k])))
+    try:
+        v = int(get_setting(k, str(CONFIG_DEFAULTS[k])))
+        return max(10, v) if k in ("wheel_max", "scratch_max") else v
     except Exception: return CONFIG_DEFAULTS[k]
 def cfg_tiers():
     try:
@@ -179,7 +190,7 @@ def public_config():
         return _read_config()
 
 def _read_config():
-    return {"checkin_points": cfg_int("checkin_points"), "streak3_bonus": cfg_int("streak3_bonus"),
+    return {"registration_points": cfg_int("registration_points"), "checkin_points": cfg_int("checkin_points"), "streak3_bonus": cfg_int("streak3_bonus"),
             "streak7_bonus": cfg_int("streak7_bonus"),
             "wheel_max": cfg_int("wheel_max"), "scratch_max": cfg_int("scratch_max"),
             "quiz_points": cfg_int("quiz_points"),
@@ -535,13 +546,18 @@ def quiz_question(username):
     random.Random(i * 7 + 1).shuffle(opts)
     tok = hmac.new(cfg_admin_secret().encode(), f"{username}:{today()}:{i}".encode(), hashlib.sha256).hexdigest()[:16]
     return {"id": i, "question": q[0], "options": opts, "token": tok}
+def draw_prize(maximum):
+    if secrets.randbelow(5) == 0:
+        return 5 + secrets.randbelow(5)
+    return 10 + secrets.randbelow(maximum - 9)
+
+
 def do_game(username, kind, answer=None, qid=None, token=None):
     require_eligible(username)
     if kind not in ("wheel", "scratch", "quiz"): raise BizError("游戏不存在")
-    if kind == "wheel":
-        mx = cfg_int("wheel_max")
-        pts, note = random.choice([round(mx*f) for f in (0,.25,.5,.25,.75,.5,1)]), "幸运转盘"
-    elif kind == "scratch": pts, note = random.randint(0, cfg_int("scratch_max")), "刮刮乐"
+    if kind in ("wheel", "scratch"):
+        pts = draw_prize(cfg_int(kind + "_max"))
+        note = "幸运转盘" if kind == "wheel" else "刮刮乐"
     else:
         try: i = int(qid)
         except Exception: raise BizError("题目无效")
@@ -593,6 +609,48 @@ def adjust_points(username, delta, note, request=None, expected=None):
         c.commit()
     return bal
 
+def record_registrations(c, users, amount):
+    for name, user in users.items():
+        uid = str(user.get("emby_id") or "").strip().lower()
+        key = "id:" + uid if uid else "name:" + name
+        if uid and c.execute("SELECT 1 FROM registrations WHERE account=?", ("name:"+name,)).fetchone():
+            c.execute("INSERT OR IGNORE INTO registrations VALUES(?,?,0)", (key, name))
+            continue
+        if not uid and c.execute("SELECT 1 FROM registrations WHERE username=?", (name,)).fetchone():
+            continue
+        gift = amount if eligible_user(user) else 0
+        if c.execute("INSERT OR IGNORE INTO registrations VALUES(?,?,?)", (key, name, gift)).rowcount and gift:
+            add_points(c, name, gift, "registration", "注册赠送", key)
+
+
+_registration_lock = threading.Lock()
+
+
+def sync_registration(pending=None):
+    # Close the previous rule period against a complete NE directory before changing it.
+    with _registration_lock:
+        amount = cfg_int("registration_points")
+        if not amount and pending is None:
+            return
+        users = ne_all_users(force=True, require_complete=True)
+        if not users:
+            raise BizError("NE 用户列表为空，未启用注册赠分")
+        with _db_lock, db() as c:
+            ready = c.execute("SELECT 1 FROM registrations LIMIT 1").fetchone()
+            record_registrations(c, users, amount if ready else 0)
+            if pending is not None:
+                c.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)", pending.items())
+
+
+def registration_worker():
+    while True:
+        try:
+            sync_registration()
+        except Exception as exc:
+            print("Registration sync:", type(exc).__name__, flush=True)
+        time.sleep(10)
+
+
 def user_overview(username, identity=None):
     ne_u = user_record(username)
     blocked = is_load_balance(identity) or is_load_balance(ne_u)
@@ -616,7 +674,7 @@ def user_overview(username, identity=None):
             "config": config, "tiers": config["tiers"],
             "ledger": ledger}
 
-BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays","campaigns","awards","grants"]
+BACKUP_TABLES = ["users","ledger","checkins","redemptions","game_plays","campaigns","awards","grants","registrations"]
 BACKUP_SECRET_KEYS = telegram_out.KEYS | {"tg_status","cfg_ne_api_key","cfg_admin_pass_hash","cfg_admin_secret","cfg_ne_base","cfg_user_base","cfg_public_base","cfg_admin_user"}
 def export_backup():
     with db() as c:
@@ -721,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path); q = parse_qs(p.query)
         try:
             if p.path == "/health":
-                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 8})
+                return self.send_json({"ok": True, "service": "nextdock-points", "sync_version": 9})
             if p.path in ("/", "/admin"):
                 body = ADMIN_HTML.encode()
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -801,8 +859,6 @@ class Handler(BaseHTTPRequestHandler):
     def admin_get(self, path, q):
         if path == "/admin/api/telegram":
             return self.send_json(telegram_out.public(sys.modules[__name__]))
-        if path == "/admin/api/group":
-            return self.send_json(events.view(sys.modules[__name__]))
         if path == "/admin/api/config":
             return self.send_json(masked_config())
         if path == "/admin/api/overview":
@@ -888,9 +944,6 @@ class Handler(BaseHTTPRequestHandler):
     def admin_post(self, path, body):
         if path == "/admin/api/telegram":
             return self.send_json(telegram_out.configure(sys.modules[__name__], body))
-        if path == "/admin/api/group":
-            events.submit(sys.modules[__name__], body)
-            return self.send_json({"ok": True})
         if path == "/admin/api/backup/import":
             payload = body.get("backup") if isinstance(body, dict) and "backup" in body else body
             return self.send_json({"ok": True, "counts": import_backup(payload)})
@@ -926,9 +979,13 @@ class Handler(BaseHTTPRequestHandler):
             pending = {}
             for k in CONFIG_DEFAULTS:
                 if k in body:
+                    if type(body[k]) is not int:
+                        raise BizError("规则积分必须是整数")
                     try: v = int(body[k])
                     except Exception: raise BizError("规则积分必须是整数")
                     if v < 0 or v > 100000: raise BizError("规则积分需在 0–100000 之间")
+                    if k in ("wheel_max","scratch_max") and v < 10:
+                        raise BizError("转盘和刮刮乐最高积分至少为 10")
                     pending[k] = str(v)
             if "redeem_tiers" in body:
                 tiers = {}
@@ -940,8 +997,11 @@ class Handler(BaseHTTPRequestHandler):
                     tiers[str(cost)] = days
                 if not tiers: raise BizError("至少保留一个兑换档位")
                 pending["redeem_tiers"] = json.dumps(tiers)
-            with _db_lock, db() as c:
-                c.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)", pending.items())
+            if "registration_points" in pending and int(pending["registration_points"]) != cfg_int("registration_points"):
+                sync_registration(pending)
+            else:
+                with _db_lock, db() as c:
+                    c.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)", pending.items())
             return self.send_json({"ok": True, "config": public_config()})
         return self.send_json({"error": "not found"}, 404)
 
@@ -957,7 +1017,7 @@ def load_admin_html():
 def main():
     init_db(); load_admin_html()
     threading.Thread(target=telegram_out.watch, args=(sys.modules[__name__],), daemon=True).start()
-    threading.Thread(target=events.worker, args=(sys.modules[__name__],), daemon=True).start()
+    threading.Thread(target=registration_worker, daemon=True).start()
     print(f"nextdock 积分容器启动 :{PORT} mock={NE_MOCK}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
 
