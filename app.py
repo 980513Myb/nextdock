@@ -666,7 +666,7 @@ def user_overview(username, identity=None):
         gained = c.execute("SELECT COALESCE(SUM(delta),0) FROM ledger WHERE username=? AND delta>0 AND reason!='redeem_refund'", (username,)).fetchone()[0]
         played = bool(c.execute("SELECT 1 FROM game_plays WHERE username=? AND day=?", (username, str(today()))).fetchone())
         ledger = [dict(r) for r in c.execute(
-            "SELECT delta,balance_after,reason,note,created_at FROM ledger WHERE username=? ORDER BY id DESC LIMIT 30", (username,))]
+            "SELECT delta,balance_after,reason,note,created_at FROM ledger WHERE username=? ORDER BY id DESC LIMIT 10", (username,))]
     return {"username": username, "permanent": permanent_expiry(ne_u.get("expiry_date")), "eligible": bool(ne_u) and not blocked, "load_balance": blocked,
             "template": (identity or {}).get("template") or ne_u.get("template"), "avatar": avatar_url(ne_u), "expiry_date": ne_u.get("expiry_date"),
             "points": u["points"], "gained": gained, "streak": u["streak"],
