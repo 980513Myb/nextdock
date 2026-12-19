@@ -769,30 +769,7 @@
       </div>
     </section>
 
-    <section class="card">
-      <div class="card-head"><div><h2>Telegram · 原 NE Bot</h2>
-        <p class="desc">NE 接收命令，容器仅回复本人。独立保存，不修改 NE 连接。</p></div>
-        <span class="tag gold" id="tgState">未启用</span></div>
-      <div class="field"><label for="tgToken">Bot Token</label>
-        <input id="tgToken" type="password" autocomplete="new-password" placeholder="原机器人的 Token"></div>
-      <div class="field"><label for="tgProxy">Telegram 专用代理</label>
-        <input id="tgProxy" type="password" autocomplete="new-password" placeholder="http://主机:端口 或 socks5://主机:端口">
-        <p class="hint">只代理 Telegram。容器中的 127.0.0.1 指容器自身。支持用户名和密码，留空保留已保存值。</p></div>
-      <div class="field"><label for="tgPerson">私聊限定个人 ID（选填）</label>
-        <input id="tgPerson" type="text" inputmode="numeric" placeholder="Telegram 数字 ID">
-        <p class="hint">填写后仅回复此人，留空允许已绑定用户查询自己。不会把他人的积分发给指定 ID。</p></div>
-      <div class="field"><label for="tgLogin">信息卡登录地址（选填）</label>
-        <input id="tgLogin" placeholder="https://…" type="url"></div>
-      <div class="field"><label for="tgOn">我的信息 · 私聊回复</label>
-        <select id="tgOn"><option value="0">关闭</option><option value="1">开启</option></select>
-        <p class="hint">需先测试原 Bot 并在 NE 配置 nd_info 动作。开启后仅对新请求回复。</p></div>
-      <div style="display:flex;gap:14px;flex-wrap:wrap;margin:12px 0">
-        <label><input type="checkbox" style="width:auto" id="tgClearProxy"> 清除代理，改为直连</label>
-        <label><input type="checkbox" style="width:auto" id="tgClearToken"> 清除 Token</label></div>
-      <p id="tgNote" class="desc" role="status"></p>
-      <div class="conn-foot"><button class="btn ghost" id="tgTest">测试连接</button>
-        <button class="btn primary" id="tgSave">保存 Telegram 配置</button></div>
-    </section>
+    
   </div>
 
 
@@ -879,6 +856,16 @@
   </div>
 </div>
 
+<!-- 用户流水弹窗 -->
+<div class="overlay" id="ledgerOverlay" role="dialog" aria-modal="true" aria-labelledby="ledgerModalTitle">
+  <div class="modal" style="max-width:620px;max-height:min(80vh,720px);overflow:auto">
+    <h3 id="ledgerModalTitle">用户积分流水</h3>
+    <p class="desc" id="ledgerModalDesc"></p>
+    <div class="ledger" id="userLedgerModal"></div>
+    <div class="modal-actions"><button class="btn ghost" id="ledgerModalClose">关闭</button></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -900,7 +887,7 @@ async function boot(){
  }catch(e){}
  try{await init()}catch(e){toast(esc(e.message))}
 }
-async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig(),loadTelegram()]);grantPreview()}
+async function init(){hideLogin();await Promise.all([loadOverview(),loadUsers(),loadExchange(),loadLedger(),loadConfig()]);grantPreview()}
 $("loginBtn").onclick=async()=>{try{await api("/admin/api/login","POST",{username:$("loginUser").value,password:$("loginPw").value});await init()}catch(e){$("loginErr").textContent=e.message}};
 $("loginPw").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});
 $("setupBtn").onclick=async()=>{try{await api("/admin/api/setup","POST",{ne_base:$("sNe").value,ne_api_key:$("sNeKey").value,public_base:$("sPub").value,admin_user:$("sUser").value,admin_password:$("sPw").value});await init()}catch(e){$("setupErr").textContent=e.message}};
@@ -977,7 +964,20 @@ function renderUsers(){const q=$("searchInput").value.trim().toLowerCase(),sort=
   <button class="btn" data-ledger="${esc(u.username)}">看流水</button></div></div>`).join(""):'<div class="empty">没有找到匹配的用户</div>';
  updateCount();
  document.querySelectorAll("[data-adjust]").forEach(b=>b.onclick=()=>openAdjust(b.dataset.adjust));
- document.querySelectorAll("[data-ledger]").forEach(b=>b.onclick=async()=>{ledgerFilterUser=b.dataset.ledger;await loadLedger();location.hash="#ledger"});
+async function openUserLedger(name){
+ try{
+  const d=await api("/admin/api/ledger?username="+encodeURIComponent(name));
+  $("ledgerModalTitle").textContent="用户积分流水";
+  $("ledgerModalDesc").textContent=name+" · 共 "+d.ledger.length+" 条记录";
+  $("userLedgerModal").innerHTML=d.ledger.length?d.ledger.map(l=>{const r=REASON[l.reason]||[l.reason,"gray"];
+   return '<div class="led-row"><span class="tag '+r[1]+'">'+esc(r[0])+'</span><div class="led-main"><b>'+esc(l.created_at)+'</b><p>'+esc(l.note||"")+' · 余额 '+fmt(l.balance_after)+'</p></div><div class="led-amt num '+(l.delta>=0?"plus":"minus")+'">'+(l.delta>=0?"+":"−")+fmt(Math.abs(l.delta))+'</div></div>'
+  }).join(""):'<div class="empty">暂无流水记录</div>';
+  $("ledgerOverlay").classList.add("show");
+ }catch(e){toast(esc(e.message))}
+}
+document.querySelectorAll("[data-ledger]").forEach(b=>b.onclick=()=>openUserLedger(b.dataset.ledger));
+$("ledgerModalClose").onclick=()=>$("ledgerOverlay").classList.remove("show");
+$("ledgerOverlay").addEventListener("click",e=>{if(e.target===e.currentTarget)e.currentTarget.classList.remove("show")});
 }
 $("searchInput").addEventListener("input",renderUsers);$("sortSelect").addEventListener("change",renderUsers);
 const REASON={registration:["注册赠送","green"],packet:["群红包","red"],quiz:["群猜谜","blue"],group_checkin:["群签到","green"],checkin:["签到","green"],streak_bonus:["连签奖励","gold"],game:["小游戏","blue"],redeem:["兑换","blue"],admin_adjust:["管理员调整","gray"],batch_grant:["节日发放","gold"],red_packet:["红包","red"],admin:["管理员调整","gray"],festival:["节日发放","gold"],streak3:["连签三天","gold"],streak7:["连签七天","gold"],redeem_refund:["兑换退款","green"]};
@@ -1053,34 +1053,6 @@ async function loadConfig(){const c=await api("/admin/api/config");
  setStatus("neStatus",!!(c.ne_base&&c.has_ne_api_key),c.ne_base&&c.has_ne_api_key?"已填写":"待填写");
  setStatus("publicStatus",!!c.public_base,c.public_base?"已填写":"待填写")}
 document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{const i=$(b.dataset.show);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"显示":"隐藏"});
-let tgVerified="";
-async function loadTelegram(){
- const t=await api("/admin/api/telegram");
- $("tgPerson").value=t.person;$("tgLogin").value=t.login;
- $("tgToken").placeholder=t.has_token?"已保存，留空不修改":"填写原 Bot Token";
- $("tgProxy").placeholder=t.has_proxy?"已保存，留空不修改":"http://主机:端口 或 socks5://主机:端口";
- $("tgOn").value=t.enabled?"1":"0";tgVerified=t.bot;
- setStatus("tgState",t.enabled,t.enabled?"@"+t.bot:"未启用");
- $("tgNote").textContent=t.status||"测试仅验证机器人身份，不会发消息。"
-}
-for(const id of ["tgToken","tgProxy","tgClearToken","tgClearProxy"])$(id).oninput=()=>{tgVerified=""};
-async function telegramSubmit(test){
- const b={person:$("tgPerson").value.trim(),login:$("tgLogin").value.trim(),
-  token:$("tgToken").value.trim(),proxy:$("tgProxy").value.trim(),enabled:$("tgOn").value==="1",
-  clear_token:$("tgClearToken").checked,clear_proxy:$("tgClearProxy").checked,verified:tgVerified,test};
- $("tgSave").disabled=$("tgTest").disabled=true;
- try{
-  if(b.clear_token&&b.token||b.clear_proxy&&b.proxy)throw Error("请勿同时清除和填写同一项");
-  if(!test&&b.enabled&&!tgVerified)throw Error("请先测试连接，核对机器人名称");
-  const r=await api("/admin/api/telegram","POST",b);
-  if(test){tgVerified=r.bot;$("tgNote").textContent="连接成功 @"+r.bot+"，核对后选择是否开启并保存。";return}
-  $("tgToken").value=$("tgProxy").value="";$("tgClearProxy").checked=$("tgClearToken").checked=false;
-  await loadTelegram();$("tgNote").textContent="Telegram 配置已保存";toast("Telegram 配置已保存")
- }catch(e){$("tgNote").textContent=e.message}
- finally{$("tgSave").disabled=$("tgTest").disabled=false}
-}
-$("tgTest").onclick=()=>telegramSubmit(true);
-$("tgSave").onclick=()=>telegramSubmit(false);
 function configBody(){return{user_base:$("userBase").value.trim(),ne_base:$("neUrl").value.trim(),ne_api_key:$("neKey").value.trim(),public_base:$("publicUrl").value.trim(),admin_user:$("adminUser").value.trim(),admin_password:$("adminPw").value}}
 async function testOne(target){const r=await api("/admin/api/config/test","POST",{target,...configBody()});
  setStatus(target+"Status",true,"连接正常");return r}
@@ -1100,3 +1072,4 @@ $("bkFile").addEventListener("change",async function(){const f=this.files[0];if(
 boot();
 })();
 </script></body></html>
+
