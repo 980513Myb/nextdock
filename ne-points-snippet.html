@@ -388,7 +388,7 @@
       + '<div class="nep-hist">' + hist + '</div>'
       + '<div class="nep-rules"><b>规则：</b>每日签到 +' + CFG.dailyPoints
       + ' 分，连续签到 3 天额外 +10 分、7 天额外 +20 分（不叠加）；积分永久有效；'
-      + '每日小游戏三选一玩一次：转盘随机 0~20 分、猜海报答对 +5 分、刮刮乐随机 0~10 分；兑换成功自动延长到期时间。仅自备网盘用户参加。</div>'
+      + '每日小游戏三选一玩一次：转盘最低 5 分，65% 概率 10 分以上、猜海报答对 +5 分；兑换成功自动延长到期时间。仅自备网盘用户参加。</div>'
       + '</div>';
     syncVisibility();
 
@@ -461,9 +461,9 @@
         + (played ? '今日已玩' : '开始') + '</button></div></div>';
     }
     return '<div class="nep-games">'
-      + g('wheel', '幸运转盘', '随机 0~' + CFG.wheelMax + ' 分', 't')
+      + g('wheel', '幸运转盘', '最低 5 分，65% 为 10 分以上', 't')
       + g('quiz', '猜电影', '答对 +' + CFG.gamePoints + ' 分', 'g')
-      + g('scratch', '刮刮乐', '随机 0~' + CFG.scratchMax + ' 分', 'r')
+      + g('scratch', '刮刮乐', '最低 5 分，65% 为 10 分以上', 'r')
       + '</div>';
   }
   function awardGame(points, note) {
@@ -481,7 +481,7 @@
     var box = document.getElementById('nep-play');
     if (!box) return;
     if (kind === 'wheel') {
-      var segs = [0, 5, 10, 5, 15, 10, 20];
+      var segs = [5,6,7,8,9,5,7,10,11,12,13,14,15,16,17,18,19,20,10,15];
       var labels = segs.map(function (v, i) {
         var a = i * (360 / segs.length) + 25;
         return '<span style="transform:translate(-50%,-50%) rotate(' + a + 'deg) translateY(-68px) rotate(' + (-a) + 'deg)">' + v + '</span>';
@@ -511,7 +511,7 @@
         });
       });
     } else if (kind === 'scratch') {
-      var pts = Math.floor(Math.random() * (CFG.scratchMax + 1));
+      var pts = Math.random() < 0.65 ? (10 + Math.floor(Math.random() * Math.max(1, CFG.scratchMax - 9))) : (5 + Math.floor(Math.random() * 5));
       box.innerHTML = '<div class="nep-play"><b>刮刮乐</b><div class="nep-muted">刮开涂层揭晓积分</div>'
         + '<div class="nep-scratch"><div class="prize">+' + pts + ' 分</div>'
         + '<canvas id="nep-scratch-c" width="260" height="110"></canvas></div></div>';
@@ -643,3 +643,4 @@
   });
 })();
 </script>
+
