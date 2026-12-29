@@ -431,6 +431,23 @@ def checkin_tx(c, username, source, day):
     c.execute("UPDATE users SET streak=?,last_checkin=? WHERE username=?", (streak, str(day), username))
     return {"points": pts, "bonus": bonus, "streak": streak, "balance": bal}
 
+def checkin_message(result):
+    """统一给 Telegram/网页动作使用的签到结果文案。"""
+    total = int(result.get("points") or 0) + int(result.get("bonus") or 0)
+    bonus = int(result.get("bonus") or 0)
+    bonus_text = f"（含连续奖励 +{bonus}）" if bonus else ""
+    return (f"✅ 签到成功\n"
+            f"🎁 今日获得：+{total} 分{bonus_text}\n"
+            f"📅 连续签到：{int(result.get('streak') or 0)} 天\n"
+            f"💰 当前积分：{int(result.get('balance') or 0)} 分")
+
+def already_checked_in_message(row):
+    """重复签到时不再伪装成成功，仍返回真实余额和连续天数。"""
+    return (f"ℹ️ 今日已签到\n"
+            f"🎁 今日获得：+0 分\n"
+            f"📅 连续签到：{int(row['streak'])} 天\n"
+            f"💰 当前积分：{int(row['points'])} 分")
+
 def permanent_expiry(value):
     raw = str(value or "").strip().lower()
     return raw in ("never", "permanent", "unlimited", "长期有效") or any(
@@ -474,13 +491,21 @@ def do_group_checkin(username, telegram_id, group_id=""):
     机器人已经完成 Telegram ID -> NE 用户的绑定和鉴权，这里只接收
     可信的用户名并复用网页签到的同一张 checkins 表，保证每日只能领一次。
     """
-    result = do_checkin(username, "tg_group")
-    total = int(result["points"]) + int(result.get("bonus") or 0)
-    bonus_text = f"（含连续奖励 +{result['bonus']}）" if result.get("bonus") else ""
-    message = (f"✅ 签到成功\n📅 连续签到：{result['streak']} 天\n"
-               f"🎁 今日获得：+{total} 分{bonus_text}\n💰 当前积分：{result['balance']} 分")
+    try:
+        result = do_checkin(username, "tg_group")
+        message = checkin_message(result)
+    except BizError as exc:
+        if "今日已签到" not in str(exc):
+            raise
+        with _db_lock, db() as c:
+            row = c.execute("SELECT points,streak FROM users WHERE username=?", (username,)).fetchone()
+        if not row:
+            raise
+        result = {"points": 0, "bonus": 0, "streak": row["streak"], "balance": row["points"]}
+        message = already_checked_in_message(row)
     result.update({"username": username, "telegram_id": str(telegram_id), "group_id": str(group_id or ""),
-                   "total_points": total, "message": message})
+                   "total_points": int(result.get("points") or 0) + int(result.get("bonus") or 0),
+                   "message": message})
     return result
 
 def do_private_checkin(username, telegram_id):
@@ -488,12 +513,21 @@ def do_private_checkin(username, telegram_id):
     username, telegram_id = str(username or '').strip(), str(telegram_id or '').strip()
     if not username or not telegram_id:
         raise BizError("请先在 NE 绑定 Telegram 账号后再参加")
-    result = do_checkin(username, "tg_private")
-    total = int(result["points"]) + int(result.get("bonus") or 0)
-    bonus_text = f"（含连续奖励 +{result['bonus']}）" if result.get("bonus") else ""
-    result.update({"username": username, "telegram_id": telegram_id, "total_points": total,
-                   "message": (f"✅ 签到成功\n📅 连续签到：{result['streak']} 天\n"
-                                f"🎁 今日获得：+{total} 分{bonus_text}\n💰 当前积分：{result['balance']} 分")})
+    try:
+        result = do_checkin(username, "tg_private")
+        message = checkin_message(result)
+    except BizError as exc:
+        if "今日已签到" not in str(exc):
+            raise
+        with _db_lock, db() as c:
+            row = c.execute("SELECT points,streak FROM users WHERE username=?", (username,)).fetchone()
+        if not row:
+            raise
+        result = {"points": 0, "bonus": 0, "streak": row["streak"], "balance": row["points"]}
+        message = already_checked_in_message(row)
+    result.update({"username": username, "telegram_id": telegram_id,
+                   "total_points": int(result.get("points") or 0) + int(result.get("bonus") or 0),
+                   "message": message})
     return result
 
 def _group_identity(username, telegram_id, group_id=""):

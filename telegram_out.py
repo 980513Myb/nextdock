@@ -180,6 +180,17 @@ def requests(c, cfg):
             if account and (not cfg.get("tg_person") or str(chat)==cfg["tg_person"])}
 
 
+def checkin_requests(c, cfg):
+    """读取 NE BOT 写入的私聊签到标记；不轮询 Telegram。"""
+    rows = c.execute("""SELECT v.chat,v.rowid,v.value,min(b.account_id)
+        FROM tg_group_values v JOIN bot_user_bindings b ON v.chat=b.telegram_id
+        WHERE v.chat>0 AND v.key='nd_checkin' GROUP BY v.chat
+        HAVING count(distinct b.account_id)=1 AND count(*)=1""")
+    return {int(chat):(rowid, value, str(account).strip().lower())
+            for chat,rowid,value,account in rows
+            if account and (not cfg.get("tg_person") or str(chat)==cfg["tg_person"])}
+
+
 def reply(a, cfg, chat, account):
     if chat <= 0 or (cfg.get("tg_person") and str(chat) != cfg["tg_person"]):
         return False
@@ -196,24 +207,53 @@ def reply(a, cfg, chat, account):
     return True
 
 
+def reply_checkin(a, cfg, chat, account):
+    if chat <= 0 or (cfg.get("tg_person") and str(chat) != cfg["tg_person"]):
+        return False
+    def matches(user):
+        return str(user.get("emby_id") or "").strip().lower() == account
+    names = [k for k,v in a.ne_all_users(force=True, require_complete=True).items() if matches(v)]
+    if len(names) != 1:
+        return False
+    name = names[0]
+    try:
+        result = a.do_private_checkin(name, str(chat))
+        text = result["message"]
+    except a.BizError as exc:
+        with a.db() as c:
+            row = c.execute("SELECT points,streak FROM users WHERE username=?", (name,)).fetchone()
+        if "今日已签到" not in str(exc) or not row:
+            text = "❌ " + str(exc)
+        else:
+            text = (f"ℹ️ 今天已签到\n📅 连续签到：{row['streak']} 天\n"
+                    f"💰 当前积分：{row['points']} 分")
+    call(cfg, "sendMessage", dict(chat_id=chat, text=text,
+         link_preview_options={"is_disabled":True}))
+    return True
+
+
 def watch(a):
     import sqlite3
     import time
     from pathlib import Path
     previous = None
+    previous_checkin = None
     while True:
         try:
             cfg = settings(a)
             if cfg.get("tg_enabled") != "1":
                 previous = None
+                previous_checkin = None
             else:
                 path = Path("/ne/telegram-bindings.db")
                 conn = sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)
                 try:
                     current = requests(conn, cfg)
+                    current_checkin = checkin_requests(conn, cfg)
                 finally:
                     conn.close()
                 last, previous = previous, current
+                last_checkin, previous_checkin = previous_checkin, current_checkin
                 if last is not None:
                     for chat, item in current.items():
                         if chat in last and (last[chat][:2] == item[:2] or last[chat][2] != item[2]):
@@ -225,6 +265,17 @@ def watch(a):
                             a.set_setting("tg_status", a.ts()+(" 私聊已回复" if ok else " 绑定不匹配"))
                         except Exception:
                             a.set_setting("tg_status", a.ts()+" 私聊回复失败，请测试连接")
+                    if last_checkin is not None:
+                        for chat, item in current_checkin.items():
+                            if chat in last_checkin and last_checkin[chat][:2] == item[:2]:
+                                continue
+                            try:
+                                if settings(a) != cfg:
+                                    break
+                                ok = reply_checkin(a, cfg, chat, item[2])
+                                a.set_setting("tg_status", a.ts()+(" 签到已回复" if ok else " 签到绑定不匹配"))
+                            except Exception:
+                                a.set_setting("tg_status", a.ts()+" 签到回复失败，请测试连接")
         except Exception:
             previous = None
         time.sleep(2)
