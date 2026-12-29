@@ -23,6 +23,7 @@ DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_PATH = os.environ.get("DB_PATH", os.path.join(DATA_DIR, "points.db"))
 NE_BASE = os.environ.get("NE_BASE", "").rstrip("/")
 NE_API_KEY = os.environ.get("NE_API_KEY", "")
+NE_BOT_KEY = os.environ.get("NE_BOT_KEY", "")  # NE 现有 Bot 调用群签到的共享密钥；未设置时复用 NE_API_KEY
 NE_MOCK = os.environ.get("NE_MOCK", "") == "1"          # 自测/演示模式，不连真实 NE
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")    # 必填，部署时在 compose 里改
@@ -79,6 +80,22 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS game_plays(
   username TEXT, day TEXT, kind TEXT, points INTEGER, created_at TEXT,
   PRIMARY KEY(username, day));
+CREATE TABLE IF NOT EXISTS group_packets(
+  id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_username TEXT NOT NULL,
+  total_points INTEGER NOT NULL, remaining_points INTEGER NOT NULL,
+  total_count INTEGER NOT NULL, remaining_count INTEGER NOT NULL,
+  note TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT, expires_at TEXT);
+CREATE TABLE IF NOT EXISTS packet_claims(
+  packet_id TEXT NOT NULL, username TEXT NOT NULL, telegram_id TEXT NOT NULL,
+  points INTEGER NOT NULL, claimed_at TEXT, PRIMARY KEY(packet_id, username));
+CREATE TABLE IF NOT EXISTS group_quizzes(
+  id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_username TEXT NOT NULL,
+  question TEXT NOT NULL, answer TEXT NOT NULL, reward INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open', created_at TEXT, expires_at TEXT);
+CREATE TABLE IF NOT EXISTS quiz_answers(
+  quiz_id TEXT NOT NULL, username TEXT NOT NULL, telegram_id TEXT NOT NULL,
+  correct INTEGER NOT NULL, points INTEGER NOT NULL, answered_at TEXT,
+  PRIMARY KEY(quiz_id, username));
 """
 def init_db():
     with _db_lock, db() as c:
@@ -97,6 +114,7 @@ def cfg_ne_base(): return (get_setting("cfg_ne_base") or NE_BASE).rstrip("/")
 def cfg_user_base():
     return (get_setting("cfg_user_base") or os.environ.get("NE_USER_BASE", "") or cfg_ne_base()).rstrip("/")
 def cfg_ne_key(): return get_setting("cfg_ne_api_key") or NE_API_KEY
+def cfg_bot_key(): return get_setting("cfg_ne_bot_key") or NE_BOT_KEY or cfg_ne_key()
 def cfg_public_base(): return get_setting("cfg_public_base").rstrip("/")  # 容器外网地址，给 NE 页面用
 def cfg_admin_user(): return get_setting("cfg_admin_user") or ADMIN_USER
 def _hash_pw(pw, salt=None):
@@ -466,7 +484,130 @@ def update_expiry(username, target, previous):
             break
     raise BizError("NE 续期未确认（" + " / ".join(detail) + "）")
 
+def do_group_checkin(username, telegram_id, group_id=""):
+    """由 NE 现有机器人调用的群签到。
 
+    机器人已经完成 Telegram ID -> NE 用户的绑定和鉴权，这里只接收
+    可信的用户名并复用网页签到的同一张 checkins 表，保证每日只能领一次。
+    """
+    result = do_checkin(username, "tg_group")
+    total = int(result["points"]) + int(result.get("bonus") or 0)
+    if result.get("streak") == 3 and result.get("bonus"):
+        message = f"连续签到 3 天，签到成功，积分 +{total}（含连续奖励 +{result['bonus']}）"
+    elif result.get("streak") == 7 and result.get("bonus"):
+        message = f"连续签到 7 天，签到成功，积分 +{total}（含连续奖励 +{result['bonus']}）"
+    else:
+        message = f"签到成功，积分 +{total}"
+    result.update({"username": username, "telegram_id": str(telegram_id), "group_id": str(group_id or ""),
+                   "total_points": total, "message": message})
+    return result
+
+def do_private_checkin(username, telegram_id):
+    """NE 私聊签到与群签到共用同一账本/连续天数，只标记不同来源。"""
+    username, telegram_id = str(username or '').strip(), str(telegram_id or '').strip()
+    if not username or not telegram_id:
+        raise BizError("请先在 NE 绑定 Telegram 账号后再参加")
+    result = do_checkin(username, "tg_private")
+    total = int(result["points"]) + int(result.get("bonus") or 0)
+    result.update({"username": username, "telegram_id": telegram_id, "total_points": total,
+                   "message": f"签到成功，积分 +{total}" +
+                   (f"（含连续奖励 +{result['bonus']}）" if result.get("bonus") else "")})
+    return result
+
+def _group_identity(username, telegram_id, group_id=""):
+    username, telegram_id = str(username or '').strip(), str(telegram_id or '').strip()
+    if not username or not telegram_id:
+        raise BizError("请先在 NE 绑定 Telegram 账号后再参加")
+    if not str(group_id or '').strip():
+        raise BizError("缺少群组 ID")
+    require_eligible(username)
+    return username, telegram_id, str(group_id).strip()
+
+def _packet_amount(remaining, count):
+    """简单随机红包：保证最后一个领取者拿完剩余积分，避免超发。"""
+    if count <= 1:
+        return remaining
+    # 每份至少 1 分，并限制在剩余平均值的 2 倍以内，体验更均衡
+    max_take = max(1, min(remaining - (count - 1), (remaining // count) * 2 or 1))
+    return random.randint(1, max_take)
+
+def create_group_packet(username, telegram_id, group_id, total_points, count, note=""):
+    username, telegram_id, group_id = _group_identity(username, telegram_id, group_id)
+    try: total_points, count = int(total_points), int(count)
+    except Exception: raise BizError("红包积分和个数必须是整数")
+    if total_points < 1 or count < 1 or count > 200 or total_points < count:
+        raise BizError("红包参数无效：总积分必须不小于红包个数")
+    packet_id = secrets.token_urlsafe(10)
+    with _db_lock, db() as c:
+        # 发起者先扣除总积分；失败时整笔事务回滚
+        bal = add_points(c, username, -total_points, "red_packet", f"群红包（{count}份）", packet_id)
+        c.execute("INSERT INTO group_packets VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                  (packet_id, group_id, username, total_points, total_points, count, count,
+                   str(note or "群红包")[:80], "open", ts(),
+                   (now() + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")))
+        c.commit()
+    return {"ok": True, "packet_id": packet_id, "group_id": group_id,
+            "total_points": total_points, "count": count, "balance": bal,
+            "message": f"红包已发出，共 {count} 份，总计 {total_points} 分"}
+
+def claim_group_packet(packet_id, username, telegram_id, group_id):
+    username, telegram_id, group_id = _group_identity(username, telegram_id, group_id)
+    packet_id = str(packet_id or '').strip()
+    if not packet_id: raise BizError("缺少红包 ID")
+    with _db_lock, db() as c:
+        p = c.execute("SELECT * FROM group_packets WHERE id=? AND group_id=?", (packet_id, group_id)).fetchone()
+        if not p: raise BizError("红包不存在或不属于当前群")
+        if p["status"] != "open" or p["remaining_count"] <= 0:
+            raise BizError("红包已领完")
+        if p["expires_at"] and p["expires_at"] < ts():
+            c.execute("UPDATE group_packets SET status='expired' WHERE id=?", (packet_id,)); c.commit()
+            raise BizError("红包已过期")
+        if c.execute("SELECT 1 FROM packet_claims WHERE packet_id=? AND username=?", (packet_id, username)).fetchone():
+            raise BizError("你已经领取过这个红包")
+        pts = _packet_amount(p["remaining_points"], p["remaining_count"])
+        # 余额在红包发起时已扣除，领取时只把红包额度转入领取者账本。
+        bal = add_points(c, username, pts, "red_packet", f"领取群红包（{packet_id}）", packet_id)
+        rem_pts, rem_count = p["remaining_points"] - pts, p["remaining_count"] - 1
+        c.execute("INSERT INTO packet_claims VALUES(?,?,?,?,?)", (packet_id, username, telegram_id, pts, ts()))
+        c.execute("UPDATE group_packets SET remaining_points=?,remaining_count=?,status=? WHERE id=?",
+                  (rem_pts, rem_count, "open" if rem_count else "closed", packet_id))
+        c.commit()
+    return {"ok": True, "packet_id": packet_id, "points": pts, "balance": bal,
+            "remaining_count": rem_count, "message": f"红包领取成功，积分 +{pts}"}
+
+def create_group_quiz(username, telegram_id, group_id, question, answer, reward=None):
+    username, telegram_id, group_id = _group_identity(username, telegram_id, group_id)
+    question, answer = str(question or '').strip(), str(answer or '').strip()
+    if not question or not answer: raise BizError("题目和答案不能为空")
+    try: reward = cfg_int("quiz_points") if reward is None else int(reward)
+    except Exception: raise BizError("奖励积分无效")
+    if reward < 1 or reward > 10000: raise BizError("奖励积分范围无效")
+    quiz_id = secrets.token_urlsafe(10)
+    with _db_lock, db() as c:
+        c.execute("INSERT INTO group_quizzes VALUES(?,?,?,?,?,?,?,?,?)",
+                  (quiz_id, group_id, username, question, answer, reward, "open", ts(),
+                   (now() + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")))
+        c.commit()
+    return {"ok": True, "quiz_id": quiz_id, "group_id": group_id, "reward": reward,
+            "message": f"猜谜已发出，答对奖励 {reward} 分"}
+
+def answer_group_quiz(quiz_id, username, telegram_id, group_id, answer):
+    username, telegram_id, group_id = _group_identity(username, telegram_id, group_id)
+    with _db_lock, db() as c:
+        q = c.execute("SELECT * FROM group_quizzes WHERE id=? AND group_id=?", (str(quiz_id or ''), group_id)).fetchone()
+        if not q: raise BizError("题目不存在或不属于当前群")
+        if q["status"] != "open" or (q["expires_at"] and q["expires_at"] < ts()):
+            c.execute("UPDATE group_quizzes SET status='expired' WHERE id=?", (q["id"],)); c.commit()
+            raise BizError("题目已结束")
+        if c.execute("SELECT 1 FROM quiz_answers WHERE quiz_id=? AND username=?", (q["id"], username)).fetchone():
+            raise BizError("你已经回答过这道题")
+        correct = str(answer or '').strip().casefold() == str(q["answer"]).strip().casefold()
+        pts = q["reward"] if correct else 0
+        bal = add_points(c, username, pts, "quiz", "群猜谜答对" if correct else "群猜谜答错", q["id"]) if pts else ensure_user(c, username)["points"]
+        c.execute("INSERT INTO quiz_answers VALUES(?,?,?,?,?,?)", (q["id"], username, telegram_id, 1 if correct else 0, pts, ts()))
+        c.commit()
+    return {"ok": True, "quiz_id": q["id"], "correct": correct, "points": pts, "balance": bal,
+            "message": f"回答正确，积分 +{pts}" if correct else "回答错误，本题未获得积分"}
 def parse_expiry(s):
     if not s or "永不" in str(s):
         return None
@@ -766,6 +907,17 @@ class Handler(BaseHTTPRequestHandler):
             cookie = "mock=" + self.headers["X-Mock-User"]
         return verify_ne_identity(cookie, self.headers.get("Authorization"))
 
+    def bot_authorized(self):
+        """只允许 NE 现有机器人调用群签到，避免开放接口被伪造。"""
+        expected = cfg_bot_key()
+        if not expected:
+            return False
+        supplied = self.headers.get("X-NE-Bot-Key", "").strip()
+        auth = self.headers.get("Authorization", "")
+        if not supplied and auth.startswith("Bearer "):
+            supplied = auth[7:].strip()
+        return bool(supplied) and hmac.compare_digest(supplied, expected)
+
     def do_OPTIONS(self):
         if self.path.startswith("/admin/"):
             return self.send_json({"error":"管理接口仅支持同源请求"},403)
@@ -830,6 +982,38 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": True}, headers={
                         "Set-Cookie": f"points_admin={admin_token()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"})
                 return self.send_json({"error": "账号或密码错误"}, 401)
+            if p.path == "/points/group/checkin":
+                if not self.bot_authorized():
+                    return self.send_json({"error": "机器人未授权"}, 401)
+                username = str(body.get("username") or "").strip()
+                telegram_id = str(body.get("telegram_id") or body.get("from_id") or "").strip()
+                group_id = str(body.get("group_id") or body.get("chat_id") or "").strip()
+                if not username or not telegram_id:
+                    return self.send_json({"error": "缺少绑定用户或 Telegram ID"}, 400)
+                return self.send_json(do_group_checkin(username, telegram_id, group_id))
+            if p.path == "/points/private/checkin":
+                if not self.bot_authorized():
+                    return self.send_json({"error": "机器人未授权"}, 401)
+                return self.send_json(do_private_checkin(body.get("username"),
+                                                        body.get("telegram_id") or body.get("from_id")))
+            if p.path.startswith("/points/group/"):
+                if not self.bot_authorized():
+                    return self.send_json({"error": "机器人未授权"}, 401)
+                username = body.get("username")
+                telegram_id = body.get("telegram_id") or body.get("from_id")
+                group_id = body.get("group_id") or body.get("chat_id")
+                if p.path in ("/points/group/packet/create", "/points/group/red-packet/create"):
+                    return self.send_json(create_group_packet(username, telegram_id, group_id,
+                                                              body.get("total_points", body.get("amount")),
+                                                              body.get("count", body.get("packet_count")), body.get("note")))
+                if p.path in ("/points/group/packet/claim", "/points/group/red-packet/claim"):
+                    return self.send_json(claim_group_packet(body.get("packet_id") or body.get("id"), username, telegram_id, group_id))
+                if p.path in ("/points/group/quiz/create", "/points/group/poll/create"):
+                    return self.send_json(create_group_quiz(username, telegram_id, group_id,
+                                                            body.get("question"), body.get("answer"), body.get("reward")))
+                if p.path in ("/points/group/quiz/answer", "/points/group/poll/answer"):
+                    return self.send_json(answer_group_quiz(body.get("quiz_id") or body.get("id"), username,
+                                                            telegram_id, group_id, body.get("answer")))
             if p.path.startswith("/points/"):
                 u = self.identity()
                 if not u: return self.send_json({"error": "未登录"}, 401)
