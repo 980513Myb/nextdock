@@ -476,12 +476,9 @@ def do_group_checkin(username, telegram_id, group_id=""):
     """
     result = do_checkin(username, "tg_group")
     total = int(result["points"]) + int(result.get("bonus") or 0)
-    if result.get("streak") == 3 and result.get("bonus"):
-        message = f"连续签到 3 天，签到成功，积分 +{total}（含连续奖励 +{result['bonus']}）"
-    elif result.get("streak") == 7 and result.get("bonus"):
-        message = f"连续签到 7 天，签到成功，积分 +{total}（含连续奖励 +{result['bonus']}）"
-    else:
-        message = f"签到成功，积分 +{total}"
+    bonus_text = f"（含连续奖励 +{result['bonus']}）" if result.get("bonus") else ""
+    message = (f"✅ 签到成功\n📅 连续签到：{result['streak']} 天\n"
+               f"🎁 今日获得：+{total} 分{bonus_text}\n💰 当前积分：{result['balance']} 分")
     result.update({"username": username, "telegram_id": str(telegram_id), "group_id": str(group_id or ""),
                    "total_points": total, "message": message})
     return result
@@ -493,9 +490,10 @@ def do_private_checkin(username, telegram_id):
         raise BizError("请先在 NE 绑定 Telegram 账号后再参加")
     result = do_checkin(username, "tg_private")
     total = int(result["points"]) + int(result.get("bonus") or 0)
+    bonus_text = f"（含连续奖励 +{result['bonus']}）" if result.get("bonus") else ""
     result.update({"username": username, "telegram_id": telegram_id, "total_points": total,
-                   "message": f"签到成功，积分 +{total}" +
-                   (f"（含连续奖励 +{result['bonus']}）" if result.get("bonus") else "")})
+                   "message": (f"✅ 签到成功\n📅 连续签到：{result['streak']} 天\n"
+                                f"🎁 今日获得：+{total} 分{bonus_text}\n💰 当前积分：{result['balance']} 分")})
     return result
 
 def _group_identity(username, telegram_id, group_id=""):
