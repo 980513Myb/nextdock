@@ -270,6 +270,10 @@
     width:24px;height:24px;font-weight:800;line-height:1}
 
   /* settings */
+  /* 桌面端设置页采用两列卡片，连接说明和保存栏横跨整行 */
+  #settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+  #settings>.grid2b{display:contents}
+  #settings>section:first-child,#settings>section.stack:last-of-type,#settings>.foot-note{grid-column:1/-1}
   .flow{display:flex;flex-direction:column;gap:10px}
   .flow-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card2);
     border:1px solid var(--line);border-radius:14px;padding:13px 15px;font-size:14px}
@@ -334,6 +338,7 @@
   .toast b{color:var(--gold2)}
 
   @media (max-width:960px){
+    #settings{display:block}
     .hero-grid{grid-template-columns:1fr;gap:22px}
     .grid2,.grid2b{grid-template-columns:1fr}
     .tiers{grid-template-columns:repeat(2,1fr)}

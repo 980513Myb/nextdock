@@ -80,22 +80,6 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS game_plays(
   username TEXT, day TEXT, kind TEXT, points INTEGER, created_at TEXT,
   PRIMARY KEY(username, day));
-CREATE TABLE IF NOT EXISTS group_packets(
-  id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_username TEXT NOT NULL,
-  total_points INTEGER NOT NULL, remaining_points INTEGER NOT NULL,
-  total_count INTEGER NOT NULL, remaining_count INTEGER NOT NULL,
-  note TEXT, status TEXT NOT NULL DEFAULT 'open', created_at TEXT, expires_at TEXT);
-CREATE TABLE IF NOT EXISTS packet_claims(
-  packet_id TEXT NOT NULL, username TEXT NOT NULL, telegram_id TEXT NOT NULL,
-  points INTEGER NOT NULL, claimed_at TEXT, PRIMARY KEY(packet_id, username));
-CREATE TABLE IF NOT EXISTS group_quizzes(
-  id TEXT PRIMARY KEY, group_id TEXT NOT NULL, creator_username TEXT NOT NULL,
-  question TEXT NOT NULL, answer TEXT NOT NULL, reward INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'open', created_at TEXT, expires_at TEXT);
-CREATE TABLE IF NOT EXISTS quiz_answers(
-  quiz_id TEXT NOT NULL, username TEXT NOT NULL, telegram_id TEXT NOT NULL,
-  correct INTEGER NOT NULL, points INTEGER NOT NULL, answered_at TEXT,
-  PRIMARY KEY(quiz_id, username));
 """
 def init_db():
     with _db_lock, db() as c:
@@ -996,24 +980,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "机器人未授权"}, 401)
                 return self.send_json(do_private_checkin(body.get("username"),
                                                         body.get("telegram_id") or body.get("from_id")))
-            if p.path.startswith("/points/group/"):
-                if not self.bot_authorized():
-                    return self.send_json({"error": "机器人未授权"}, 401)
-                username = body.get("username")
-                telegram_id = body.get("telegram_id") or body.get("from_id")
-                group_id = body.get("group_id") or body.get("chat_id")
-                if p.path in ("/points/group/packet/create", "/points/group/red-packet/create"):
-                    return self.send_json(create_group_packet(username, telegram_id, group_id,
-                                                              body.get("total_points", body.get("amount")),
-                                                              body.get("count", body.get("packet_count")), body.get("note")))
-                if p.path in ("/points/group/packet/claim", "/points/group/red-packet/claim"):
-                    return self.send_json(claim_group_packet(body.get("packet_id") or body.get("id"), username, telegram_id, group_id))
-                if p.path in ("/points/group/quiz/create", "/points/group/poll/create"):
-                    return self.send_json(create_group_quiz(username, telegram_id, group_id,
-                                                            body.get("question"), body.get("answer"), body.get("reward")))
-                if p.path in ("/points/group/quiz/answer", "/points/group/poll/answer"):
-                    return self.send_json(answer_group_quiz(body.get("quiz_id") or body.get("id"), username,
-                                                            telegram_id, group_id, body.get("answer")))
             if p.path.startswith("/points/"):
                 u = self.identity()
                 if not u: return self.send_json({"error": "未登录"}, 401)
