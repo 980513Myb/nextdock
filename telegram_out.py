@@ -160,8 +160,8 @@ def info_card(a, cfg, name, user):
     elif state not in ("正常", "已禁用", "已过期"):
         state = "已绑定"
     text = (f"👤 我的信息\n\n👤 用户名：{name}\n🪪 身份权限：{user.get('template') or '未分组'}"
-            f"\n📌 账号状态：{state}\n📅 到期时间：{expiry or '未设置'}"
-            f"\n🪙 当前积分：{row[0] if row else 0} 分")
+            f"\n📌 账号状态：{state}\n🪙 我的积分：{row[0] if row else 0} 分"
+            f"\n📅 到期时间：{expiry or '未设置'}")
     if cfg.get("tg_login"):
         text += "\n\n🌐 登录地址："+cfg["tg_login"]
     return text
