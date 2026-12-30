@@ -417,7 +417,9 @@ def checkin_tx(c, username, source, day):
     if c.execute("SELECT 1 FROM checkins WHERE username=? AND day=?", (username, str(day))).fetchone():
         raise BizError("今日已签到")
     last = u["last_checkin"]
-    streak = u["streak"] + 1 if last == str(day - timedelta(days=1)) else 1
+    # 连签奖励按 1~7 天为一个周期循环：第 8 天重新从第 1 天开始，
+    # 这样第 3/7 天奖励会在每个完整周周期内再次获得，而不会无限累加。
+    streak = ((u["streak"] % 7) + 1) if last == str(day - timedelta(days=1)) else 1
     pts = cfg_int("checkin_points")
     bonus = 0
     if streak == 3:
